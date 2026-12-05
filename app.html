@@ -608,6 +608,25 @@ document.head.appendChild(earlyHideStyle);
       });
     } catch (e) { console.warn('syncSchoolCreds', e); }
   }
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  function validEmail(e) { return !!e && EMAIL_RE.test(String(e).trim()); }
+  function isRealAuthEmail(e) { return !!e && !/@staff\.schoolshield\.app$/i.test(String(e)); }
+  async function sendResetMail(email) {
+    try { await fb().auth().sendPasswordResetEmail(String(email).trim().toLowerCase()); return true; }
+    catch (e) { console.warn('[auth] reset mail failed', e); return false; }
+  }
+  root.__ssSendReset = sendResetMail;
+  // login: email (principal/founder) ya username (baaki)
+  root.__ssLoginEmail = function (u) { u = String(u || '').trim(); return u.indexOf('@') > 0 ? u.toLowerCase() : staffEmail(u); };
+  // email wale account ka password: naya account nahi, reset link email par
+  async function mailReset(acc, results) {
+    var key = 'mail:' + acc.id; if (inflight[key]) return; inflight[key] = 1;
+    fresh[acc.id] = acc.password;
+    try {
+      var ok = await sendResetMail(acc.email);
+      results.push({ name: acc.name, role: acc.role, username: acc.username, email: String(acc.email).trim().toLowerCase(), password: ok ? '(password reset link email par bheja gaya)' : '', error: ok ? undefined : 'Reset email nahi gaya — email check karo' });
+    } finally { delete inflight[key]; }
+  }
   async function provision(acc, minLen, results) {
     var key = 'new:' + acc.id; if (inflight[key]) return; inflight[key] = 1;
     var pw = acc.password;
@@ -616,7 +635,8 @@ document.head.appendChild(earlyHideStyle);
     try {
       var r = await createStaff(acc, pw);
       setState(acc.id, { username: r.username, authUid: r.uid, password: pw });
-      syncSchoolCreds(acc, r.username, pw);
+      syncSchoolCreds(acc, (isRealAuthEmail(r.email) && (acc.role === 'principal' || acc.role === 'founder')) ? r.email : r.username, pw);
+      if ((acc.role === 'principal' || acc.role === 'founder') && isRealAuthEmail(r.email)) await sendResetMail(r.email);
       status.done++;
       if (!(acc.role === 'parent' && pw === acc.password && r.username === acc.username)) results.push({ name: acc.name, role: acc.role, username: r.username, email: acc.email && r.email === String(acc.email).toLowerCase() ? r.email : '', password: pw });
     } catch (e) {
@@ -631,11 +651,13 @@ document.head.appendChild(earlyHideStyle);
     var pw = acc.password; if (!pw || pw.length < (acc.role === 'parent' ? 6 : 8)) pw = genPw();
     fresh[acc.id] = pw;
     try {
-      var oldUid = acc.authUid, r = await createStaff(Object.assign({}, acc, { username: bump(acc.username, 2) }), pw);
+      var realE = validEmail(acc.email) && (acc.role === 'principal' || acc.role === 'founder');
+      var oldUid = acc.authUid, r = await createStaff(Object.assign({}, acc, { username: realE ? acc.username : bump(acc.username, 2) }), pw);
       try { await fb().firestore().collection('users').doc(oldUid).delete(); } catch (e) { console.warn('old profile delete failed', e); }
       setState(acc.id, { username: r.username, authUid: r.uid, password: pw });
-      syncSchoolCreds(acc, r.username, pw);
-      results.push({ name: acc.name, role: acc.role, username: r.username, password: pw, note: 'reset: naya login ID' });
+      syncSchoolCreds(acc, (realE && isRealAuthEmail(r.email)) ? r.email : r.username, pw);
+      if (realE && isRealAuthEmail(r.email)) await sendResetMail(r.email);
+      results.push({ name: acc.name, role: acc.role, username: r.username, email: realE ? r.email : '', password: pw, note: realE ? 'email login + reset link email par bheja' : 'reset: naya login ID' });
     } catch (e) {
       console.error('[auth] reset failed', e);
       results.push({ name: acc.name, role: acc.role, username: acc.username, password: pw, error: (e && (e.code || e.message)) || String(e) });
@@ -705,7 +727,13 @@ document.head.appendChild(earlyHideStyle);
       }
       strip[a.id] = 1;
       var changedPw = a.password && a.password !== (p && p.password) && a.password !== fresh[a.id];
-      if (changedPw) {
+      var pEm = p && p.email, wantReal = validEmail(a.email), emLow = wantReal ? String(a.email).trim().toLowerCase() : '';
+      var changedEmail = !!p && p.authUid === a.authUid && wantReal && (a.role === 'principal' || a.role === 'founder') && emLow !== String(pEm || '').toLowerCase() && a.authUid !== user.uid;
+      if (changedEmail) {
+        (function (acc) { var j = function (res) { return reissue(acc, res); }; j.self = false; jobs.push(j); })(a);
+      } else if (changedPw && !!p && wantReal && isRealAuthEmail(pEm) && emLow === String(pEm).toLowerCase() && a.authUid !== user.uid) {
+        (function (acc) { var j = function (res) { return mailReset(acc, res); }; j.self = false; jobs.push(j); })(a);
+      } else if (changedPw) {
         (function (acc) { var j = function (res) { return acc.authUid === user.uid ? selfChange(acc, res) : reissue(acc, res); }; j.self = acc.authUid === user.uid; jobs.push(j); })(a);
       } else if (p && p.authUid === a.authUid && sanitizedJson(p) !== sanitizedJson(a)) {
         (function (acc) { // keep profile in sync (permissions, active, name ...)
@@ -5416,7 +5444,7 @@ if (acc) { proceedAcc(acc); return; }
 const withTimeout = (pr, label) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => { const er = new Error(label + " timeout"); er.code = "ss/timeout-" + label; rej(er); }, 15000))]);
 let step = "auth";
 try {
-const cred = await withTimeout(firebase.auth().signInWithEmailAndPassword(window.__ssStaffEmail(loginUsername), pw), "auth");
+const cred = await withTimeout(firebase.auth().signInWithEmailAndPassword(window.__ssLoginEmail(loginUsername), pw), "auth");
 step = "profile";
 const prof = await withTimeout(window.__ssGetProfile(cred.user.uid), "profile");
 let accx = null; try { accx = prof && prof.acc ? JSON.parse(prof.acc) : null; } catch (e2) {}
@@ -5609,7 +5637,7 @@ fontSize:13, fontWeight:700, color:"#fff", zIndex:9999
 </div>
 <div style={{display:"flex", flexDirection:"column", gap:12}}>
 <div>
-<p style={{fontSize:12, color:T.textMuted, marginBottom:4}}>👤 Username / Login ID</p>
+<p style={{fontSize:12, color:T.textMuted, marginBottom:4}}>👤 Username / Email / Login ID</p>
 <input value={loginUsername} onChange={e=>setLoginUsername(e.target.value)}
 placeholder="Enter your username"
 style={{width:"100%", background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, padding:"10px 14px", color:T.text, fontSize:14, outline:"none", boxSizing:"border-box"}} />
@@ -26620,7 +26648,7 @@ id: Date.now(), schoolId: newId, role:"principal",
 name: d.principalName || `Principal — ${d.name}`,
 username: creds.username,
 password: creds.password,
-phone: d.principalMobile || d.contact || "", active:true
+phone: d.principalMobile || d.contact || "", email: d.principalEmail || "", active:true
 };
 const founderSlug = (d.name||"school").toLowerCase().replace(/\s+/g,"_").slice(0,12);
 const founderPw = Math.random().toString(36).slice(2,8).toUpperCase();
@@ -26630,7 +26658,7 @@ id: Date.now()+1, schoolId: newId, role:"founder",
 name: d.founderName || `Founder — ${d.name}`,
 username: founderSidPrefix + "founder_" + founderSlug,
 password: founderPw,
-phone: d.founderMobile || "", active:true
+phone: d.founderMobile || "", email: d.founderEmail || "", active:true
 };
 setSchools(function(p){ return [...p,{id:newId, schoolCode, ...d, accessCode, active:true, paid:false, dueDate:d.dueDate||"", setup:false, logo:"🏫", principalUsername:creds.username, principalPassword:creds.password, principalName:d.principalName||"", principalMobile:d.principalMobile||"", founderUsername:founderAcc.username, founderPassword:founderPw, founderName:d.founderName||"", founderMobile:d.founderMobile||""}]; });
 if (d.type === "college") {
@@ -26697,6 +26725,7 @@ lng: data.lng || s.lng || "",
 plan: data.plan, joinDate: data.joinDate, amount: data.amount,
 dueDate: data.dueDate, principalName: data.principalName,
 principalMobile: data.principalMobile,
+principalEmail: data.principalEmail || s.principalEmail || "", founderEmail: data.founderEmail || s.founderEmail || "",
 upiId: data.upiId || s.upiId || "",
 logoUrl: data.logoUrl || s.logoUrl || "",
 featurePlan: data.featurePlan || s.featurePlan || "basic",
@@ -26733,6 +26762,10 @@ return {...a, username: prefix + "_" + newSchoolSlug};
 }
 return a;
 }));
+setUserAccounts(function(p){ return (Array.isArray(p)?p:Object.values(p||{})).map(function(a){
+if (a.role === "principal" && sameId(a.schoolId, id) && data.principalEmail) return {...a, email: data.principalEmail};
+if (a.role === "founder" && sameId(a.schoolId, id) && data.founderEmail) return {...a, email: data.founderEmail};
+return a; }); });
 toast("School updated ✓", "success");
 };
 const genCode = (id) => {
@@ -26742,6 +26775,11 @@ toast(`New access code: ${code}`,"success");
 };
 const regenPrincipalCreds = (s) => {
 if (!s || !s.id) { toast("School data missing!", "error"); return; }
+const pAcc = (window.__ssUserAccounts || []).find(function(a){ return a && a.role === "principal" && String(a.schoolId) === String(s.id); });
+if (pAcc && pAcc.authUid && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(pAcc.email || ""))) {
+window.__ssSendReset(pAcc.email).then(function(ok){ toast(ok ? "📧 Password reset link " + pAcc.email + " par bheja gaya" : "Reset email nahi gaya", ok ? "success" : "error"); });
+return;
+}
 const creds = genPrincipalCreds(s.id, s.name || "school");
 if (window.firebaseReady) {
 window.db.ref("schoolshield/schoolList").once("value").then(snap => {
@@ -27285,7 +27323,7 @@ name: school.name||"", address: school.address||"", city: school.city||"",
 lat: school.lat||"", lng: school.lng||"",
 plan: school.plan||"Monthly", joinDate: school.joinDate||new Date().toISOString().slice(0,10),
 amount: school.amount||4999, dueDate: school.dueDate||"",
-principalName: school.principalName||"", principalMobile: school.principalMobile||"",
+principalName: school.principalName||"", principalMobile: school.principalMobile||"", principalEmail: school.principalEmail||"", founderEmail: school.founderEmail||"",
 upiId: school.upiId||"",
 logoUrl: school.logoUrl||"",
 featurePlan: school.featurePlan||"basic",
@@ -27302,7 +27340,7 @@ studentIdLabel: school.studentIdLabel||"",
 type:"school",
 name:"", address:"", city:"", lat:"", lng:"", plan:"Monthly",
 joinDate:new Date().toISOString().slice(0,10), amount:4999, dueDate:"",
-principalName:"", principalMobile:"", upiId:"",
+principalName:"", principalMobile:"", principalEmail:"", founderEmail:"", upiId:"",
 logoUrl:"",
 featurePlan:"basic",
 features: {...PLAN_FEATURES.basic.features},
@@ -27377,6 +27415,9 @@ setD(p=>({...p, lat: pos.coords.latitude.toFixed(6), lng: pos.coords.longitude.t
 <FormInput value={d.principalMobile} onChange={v=>setD(p=>({...p,principalMobile:v}))} placeholder="10-digit mobile" />
 </FormField>
 </div>
+<FormField label="Principal Email (login + password reset)">
+<FormInput value={d.principalEmail||""} onChange={v=>setD(p=>({...p,principalEmail:v}))} placeholder="principal@email.com" />
+</FormField>
 <p style={{fontSize:11, color:T.textMuted, marginTop:6}}>📲 Login credentials WhatsApp pe is number par jayenge</p>
 </div>
 
@@ -27446,6 +27487,9 @@ return <option key={gf.id} value={String(gf.id)}>{gf.name + " (" + gf.username +
 </FormField>
 </div>
 )}
+<FormField label="Founder Email (login + password reset)">
+<FormInput value={d.founderEmail||""} onChange={function(v){ setD(function(p){ return Object.assign({}, p, {founderEmail:v}); }); }} placeholder="founder@email.com" />
+</FormField>
 </div>
 <div style={{background:T.surface,border:"1px solid "+T.border,borderRadius:10,padding:"12px 14px",marginBottom:12}}>
 <p style={{fontSize:12,color:T.accent,fontWeight:700,marginBottom:8}}>{"🏫 School Logo (for Certificates)"}</p>
