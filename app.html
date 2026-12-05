@@ -26597,7 +26597,7 @@ toast("✓ Updated — sirf isi school/college ke liye", "success");
 };
 const genPrincipalCreds = (schoolId, schoolName) => {
 const schoolSlug = (schoolName || "school").toLowerCase().replace(/\s+/g,"_").slice(0,12);
-const randPw = Math.random().toString(36).slice(2,8).toUpperCase();
+const randPw = Array.from({length:10},()=>"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"[Math.floor(Math.random()*54)]).join("");
 const sidPrefix = String(schoolId).replace(/[^0-9]/g,"") || String(schoolId).replace(/[^a-zA-Z0-9]/g,"").slice(0,4);
 return {
 username: sidPrefix + "principal_" + schoolSlug,
@@ -26754,7 +26754,7 @@ if (!Array.isArray(arr)) arr = Object.values(arr || {});
 if (!arr || arr.length === 0) {
 return;
 }
-const updated = arr.map(x => String(x.id)===String(s.id) ? {...x, principalUsername:creds.username, principalPassword:creds.password} : x);
+const updated = arr.map(x => String(x.id)===String(s.id) ? {...x, principalPassword:creds.password} : x);
 window.db.ref("schoolshield/schoolList").set(JSON.stringify(updated));
 setSchools(updated);
 });
@@ -26770,10 +26770,10 @@ window.db.ref("schoolshield/userAccounts").set(JSON.stringify(updated));
 setUserAccounts(updated);
 });
 } else {
-setSchools(p => (Array.isArray(p)?p:Object.values(p||{})).map(x => String(x.id)===String(s.id) ? {...x, principalUsername:creds.username, principalPassword:creds.password} : x));
+setSchools(p => (Array.isArray(p)?p:Object.values(p||{})).map(x => String(x.id)===String(s.id) ? {...x, principalPassword:creds.password} : x));
 setUserAccounts(p => (Array.isArray(p)?p:Object.values(p||{})).map(a => String(a.schoolId)===String(s.id) && a.role==="principal" ? {...a, username:creds.username, password:creds.password} : a));
 }
-toast(`✅ New Login: ${creds.username} | Password: ${creds.password}`, "success");
+toast("✅ Reset ho gaya — popup / school card me naya Login ID aur password dekho", "success");
 };
 const whatsappCreds = (s) => {
 const mobile = s.principalMobile || s.contact;
@@ -26815,7 +26815,7 @@ const needsFix = !s.principalUsername || !s.principalPassword ||
 if (needsFix) {
 fixedCount++;
 const slug = (s.name || "school").toLowerCase().replace(/\s+/g,"_").slice(0,12);
-const pw = Math.random().toString(36).slice(2,8).toUpperCase();
+const pw = Array.from({length:10},()=>"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"[Math.floor(Math.random()*54)]).join("");
 const sidPfxFix = String(s.id).replace(/[^0-9]/g,"") || String(s.id).replace(/[^a-zA-Z0-9]/g,"").slice(0,4);
 const username = sidPfxFix + "principal_" + slug;
 return { ...s, principalUsername: username, principalPassword: pw };
