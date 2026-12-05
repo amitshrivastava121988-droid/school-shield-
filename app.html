@@ -648,7 +648,13 @@ document.head.appendChild(earlyHideStyle);
     var key = 'reset:' + acc.id; if (inflight[key]) return;
     if (!(await canProvision())) { results.push({ name: acc.name, role: acc.role, username: acc.username, error: 'Password reset sirf principal/superadmin kar sakta hai' }); return; }
     inflight[key] = 1;
-    var pw = acc.password; if (!pw || pw.length < (acc.role === 'parent' ? 6 : 8)) pw = genPw();
+    var minPw = acc.role === 'parent' ? 6 : 8;
+    if (acc.password && acc.password.length < minPw) {
+      fresh[acc.id] = acc.password;
+      results.push({ name: acc.name, role: acc.role, username: acc.username, error: 'Password kam se kam ' + minPw + ' characters ka hona chahiye — badla nahi gaya, purana password/ID chalega' });
+      delete inflight[key]; return;
+    }
+    var pw = acc.password; if (!pw) pw = genPw();
     fresh[acc.id] = pw;
     try {
       var realE = validEmail(acc.email) && (acc.role === 'principal' || acc.role === 'founder');
@@ -736,9 +742,9 @@ document.head.appendChild(earlyHideStyle);
       } else if (changedPw) {
         (function (acc) { var j = function (res) { return acc.authUid === user.uid ? selfChange(acc, res) : reissue(acc, res); }; j.self = acc.authUid === user.uid; jobs.push(j); })(a);
       } else if (p && p.authUid === a.authUid && sanitizedJson(p) !== sanitizedJson(a)) {
-        (function (acc) { // keep profile in sync (permissions, active, name ...)
-          fb().firestore().collection('users').doc(acc.authUid).set(profileOf(acc, acc.authUid, ''), { merge: true }).catch(function (e) { console.warn('profile sync failed', e); });
-        })(a);
+        (function (acc, pr) { // keep profile in sync (permissions, active, name ...)
+          fb().firestore().collection('users').doc(acc.authUid).set(profileOf(acc, acc.authUid, (pr && pr.email) || ''), { merge: true }).catch(function (e) { console.warn('profile sync failed', e); });
+        })(a, p);
       }
     });
     Object.keys(pmap).forEach(function (id) { // deleted accounts -> remove profile (access revoked)
@@ -26816,8 +26822,9 @@ toast("✅ Reset ho gaya — popup / school card me naya Login ID aur password d
 const whatsappCreds = (s) => {
 const mobile = s.principalMobile || s.contact;
 if (!mobile) { alert("Principal ka mobile number save nahi hai. School edit karke add karein."); return; }
-if (!s.principalPassword) { alert("Password saved nahi hai. Pehle 🔄 Reset dabao, phir WhatsApp bhejo."); return; }
-const msg = `🛡️ SchoolShield — Principal Login%0A%0A🏫 School: ${s.name}%0A👩‍💼 Principal: ${s.principalName||""}%0A%0A👤 Login ID: ${s.principalUsername||"principal_"+(s.name||"school").toLowerCase().split(" ")[0]}%0A🔑 Password: ${s.principalPassword||"principal123"}%0A%0A🔗 Login: https://schoolshield.pro%0A%0AYeh credentials sirf aapke liye hain. Kisi se share mat karein.`;
+const isEm = String(s.principalUsername||"").indexOf("@")>0;
+if (!isEm && !s.principalPassword) { alert("Password saved nahi hai. Pehle 🔄 Reset dabao, phir WhatsApp bhejo."); return; }
+const msg = `🛡️ SchoolShield — Principal Login%0A%0A🏫 School: ${s.name}%0A👩‍💼 Principal: ${s.principalName||""}%0A%0A👤 Login ID: ${s.principalUsername||"principal_"+(s.name||"school").toLowerCase().split(" ")[0]}%0A🔑 Password: ${isEm ? encodeURIComponent("Email par aaye link se khud set karein (Forgot Password)") : (s.principalPassword||"principal123")}%0A%0A🔗 Login: https://schoolshield.pro%0A%0AYeh credentials sirf aapke liye hain. Kisi se share mat karein.`;
 window.open(`https://wa.me/91${mobile}?text=${msg}`,"_blank");
 };
 const graceDaysForSchool = (school) => {
@@ -26937,7 +26944,7 @@ return (
 </div>
 <div style={{background:T.card, borderRadius:8, padding:"6px 10px"}}>
 <p style={{fontSize:10, color:T.textMuted}}>PASSWORD</p>
-<p style={{fontWeight:700, color:T.accent, fontSize:13}}>{s.principalPassword || "— Reset dabao"}</p>
+<p style={{fontWeight:700, color:T.accent, fontSize:13}}>{String(s.principalUsername||"").indexOf("@")>0 ? "🔒 Principal ka apna" : (s.principalPassword || "— Reset dabao")}</p>
 </div>
 </div>
 )}
