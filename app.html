@@ -611,10 +611,28 @@ document.head.appendChild(earlyHideStyle);
   var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   function validEmail(e) { return !!e && EMAIL_RE.test(String(e).trim()); }
   function isRealAuthEmail(e) { return !!e && !/@staff\.schoolshield\.app$/i.test(String(e)); }
+  // max 3 reset links per email per 2 hours (this device) — Firebase also rate-limits on its side
+  var RESET_MAX = 3, RESET_WINDOW = 2 * 60 * 60 * 1000;
+  function resetLogGet() { try { return JSON.parse(localStorage.getItem('ss_reset_log') || '{}') || {}; } catch (e) { return {}; } }
+  function resetLogSet(o) { try { localStorage.setItem('ss_reset_log', JSON.stringify(o)); } catch (e) {} }
   async function sendResetMail(email) {
-    try { await fb().auth().sendPasswordResetEmail(String(email).trim().toLowerCase()); return true; }
-    catch (e) { console.warn('[auth] reset mail failed', e); return false; }
+    email = String(email || '').trim().toLowerCase();
+    var info = root.__ssResetInfo = { ok: false, code: '', mins: 0 };
+    var log = resetLogGet(), now = Date.now();
+    Object.keys(log).forEach(function (k) { log[k] = (log[k] || []).filter(function (t) { return now - t < RESET_WINDOW; }); if (!log[k].length) delete log[k]; });
+    var arr = log[email] || [];
+    if (arr.length >= RESET_MAX) { info.code = 'ss/rate-limit'; info.mins = Math.max(1, Math.ceil((arr[0] + RESET_WINDOW - now) / 60000)); resetLogSet(log); return false; }
+    arr.push(now); log[email] = arr; resetLogSet(log);
+    try { await fb().auth().sendPasswordResetEmail(email); info.ok = true; return true; }
+    catch (e) { info.code = (e && e.code) || String(e); console.warn('[auth] reset mail failed', e); return false; }
   }
+  root.__ssResetMsg = function (ok, email) {
+    var i = root.__ssResetInfo || {};
+    if (ok) return { text: '📧 Password reset link sent to ' + email, type: 'success' };
+    if (i.code === 'ss/rate-limit') return { text: 'Too many reset requests. Only 3 links per 2 hours are allowed — try again in ' + i.mins + ' min.', type: 'error' };
+    if (i.code === 'auth/too-many-requests') return { text: 'Too many attempts. Please wait a while and try again.', type: 'error' };
+    return { text: 'Could not send reset email' + (i.code ? ' (' + i.code + ')' : ''), type: 'error' };
+  };
   root.__ssSendReset = sendResetMail;
   // login: email (principal/founder) ya username (baaki)
   root.__ssLoginEmail = function (u) { u = String(u || '').trim(); return u.indexOf('@') > 0 ? u.toLowerCase() : staffEmail(u); };
@@ -5673,12 +5691,14 @@ onKeyDown={e=>e.key==="Enter" && handleLogin()} />
 {bioStored && (
 <button onClick={function(){ if(window.confirm("Remove fingerprint login data?")){ localStorage.removeItem("ss_bio_cred"); setBioStored(false); toast("Fingerprint removed","success"); } }} style={{background:"none",border:"none",color:"#F75555",fontSize:11,cursor:"pointer",marginTop:2,width:"100%",fontFamily:"Outfit,sans-serif"}}>{"🗑️ Remove Fingerprint"}</button>
 )}
-{(loginUsername === "superadmin" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(loginUsername||"").trim())) && (
-<button onClick={()=>{ const raw = String(loginUsername||"").trim(); const em = (raw === "superadmin") ? window.SS_SA_EMAIL : raw; if (em && em.indexOf("@") > 0) { firebase.auth().sendPasswordResetEmail(em).then(()=>toast("Reset link "+em+" par bhej diya ✅ (spam bhi dekho)","success")).catch(e=>toast("Reset error: "+((e&&e.code)||e),"error")); } else { toast("Username box me apna email likho, phir Forgot Password dabao","info"); } }}
+<button onClick={async ()=>{ const raw = String(loginUsername||"").trim(); const em = (raw === "superadmin") ? window.SS_SA_EMAIL : raw;
+if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em||"")) { toast("Enter your registered email in the Username box, then tap Forgot Password","info"); return; }
+const ok = await window.__ssSendReset(em);
+if (ok) { toast("If this email is registered, a reset link has been sent. Check spam too.","success"); }
+else { const rm = window.__ssResetMsg(false, em); toast(rm.text, rm.type); } }}
 style={{background:"none",border:"none",color:T.accent,cursor:"pointer",fontSize:12,fontWeight:600,marginTop:4,textAlign:"center",width:"100%"}}>
 🔑 Forgot Password?
 </button>
-)}
 </div>
 <div style={{background:T.surface, borderRadius:10, padding:12, marginTop:16, border:`1px solid ${T.border}`}}>
 <p style={{fontSize:11, color:T.textMuted, textAlign:"center"}}>
@@ -26783,7 +26803,7 @@ const regenPrincipalCreds = (s) => {
 if (!s || !s.id) { toast("School data missing!", "error"); return; }
 const pAcc = (window.__ssUserAccounts || []).find(function(a){ return a && a.role === "principal" && String(a.schoolId) === String(s.id); });
 if (pAcc && pAcc.authUid && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(pAcc.email || ""))) {
-window.__ssSendReset(pAcc.email).then(function(ok){ toast(ok ? "📧 Password reset link sent to " + pAcc.email : "Could not send reset email", ok ? "success" : "error"); });
+window.__ssSendReset(pAcc.email).then(function(ok){ var rm = window.__ssResetMsg(ok, pAcc.email); toast(rm.text, rm.type); });
 return;
 }
 const creds = genPrincipalCreds(s.id, s.name || "school");
@@ -33082,7 +33102,7 @@ var isSelf = !!(cu && editAcc.authUid && editAcc.authUid === cu.uid);
 var em = String((isSelf ? (cu && cu.email) : editAcc.email) || "").trim();
 if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em) || /@staff\.schoolshield\.app$/i.test(em)) { toast(isSelf ? "Your account is not linked to an email yet — ask the superadmin to add one" : "Enter a valid email and tap Save first", "error"); return; }
 var ok = await window.__ssSendReset(em);
-toast(ok ? "📧 Password reset link sent to " + em : "Reset link could not be sent — check the email", ok ? "success" : "error");
+var rm = window.__ssResetMsg(ok, em); toast(rm.text, rm.type);
 }} style={{width:"100%", background:T.accent, color:"#000", border:"none", borderRadius:8, padding:"10px 12px", fontSize:13, fontWeight:700, cursor:"pointer"}}>🔑 Send password reset link</button>
 <p style={{fontSize:10,color:T.textMuted,marginTop:4}}>The link goes to the email — the new password is set from there. Login ID will not change.</p>
 </div>
