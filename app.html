@@ -624,7 +624,7 @@ document.head.appendChild(earlyHideStyle);
     fresh[acc.id] = acc.password;
     try {
       var ok = await sendResetMail(acc.email);
-      results.push({ name: acc.name, role: acc.role, username: acc.username, email: String(acc.email).trim().toLowerCase(), password: ok ? '(password reset link email par bheja gaya)' : '', error: ok ? undefined : 'Reset email nahi gaya — email check karo' });
+      results.push({ name: acc.name, role: acc.role, username: acc.username, email: String(acc.email).trim().toLowerCase(), password: ok ? '(password reset link sent to email)' : '', error: ok ? undefined : 'Reset email could not be sent — check the email' });
     } finally { delete inflight[key]; }
   }
   async function provision(acc, minLen, results) {
@@ -651,7 +651,7 @@ document.head.appendChild(earlyHideStyle);
     var minPw = acc.role === 'parent' ? 6 : 8;
     if (acc.password && acc.password.length < minPw) {
       fresh[acc.id] = acc.password;
-      results.push({ name: acc.name, role: acc.role, username: acc.username, error: 'Password kam se kam ' + minPw + ' characters ka hona chahiye — badla nahi gaya, purana password/ID chalega' });
+      results.push({ name: acc.name, role: acc.role, username: acc.username, error: 'Password must be at least ' + minPw + ' characters — not changed, the old password/ID still works' });
       delete inflight[key]; return;
     }
     var pw = acc.password; if (!pw) pw = genPw();
@@ -663,7 +663,7 @@ document.head.appendChild(earlyHideStyle);
       setState(acc.id, { username: r.username, authUid: r.uid, password: pw });
       syncSchoolCreds(acc, (realE && isRealAuthEmail(r.email)) ? r.email : r.username, pw);
       if (realE && isRealAuthEmail(r.email)) await sendResetMail(r.email);
-      results.push({ name: acc.name, role: acc.role, username: r.username, email: realE ? r.email : '', password: pw, note: realE ? 'email login + reset link email par bheja' : 'reset: naya login ID' });
+      results.push({ name: acc.name, role: acc.role, username: r.username, email: realE ? r.email : '', password: pw, note: realE ? 'email login + reset link sent' : 'reset: naya login ID' });
     } catch (e) {
       console.error('[auth] reset failed', e);
       results.push({ name: acc.name, role: acc.role, username: acc.username, password: pw, error: (e && (e.code || e.message)) || String(e) });
@@ -26783,7 +26783,7 @@ const regenPrincipalCreds = (s) => {
 if (!s || !s.id) { toast("School data missing!", "error"); return; }
 const pAcc = (window.__ssUserAccounts || []).find(function(a){ return a && a.role === "principal" && String(a.schoolId) === String(s.id); });
 if (pAcc && pAcc.authUid && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(pAcc.email || ""))) {
-window.__ssSendReset(pAcc.email).then(function(ok){ toast(ok ? "📧 Password reset link " + pAcc.email + " par bheja gaya" : "Reset email nahi gaya", ok ? "success" : "error"); });
+window.__ssSendReset(pAcc.email).then(function(ok){ toast(ok ? "📧 Password reset link sent to " + pAcc.email : "Could not send reset email", ok ? "success" : "error"); });
 return;
 }
 const creds = genPrincipalCreds(s.id, s.name || "school");
@@ -26817,14 +26817,14 @@ setUserAccounts(updated);
 setSchools(p => (Array.isArray(p)?p:Object.values(p||{})).map(x => String(x.id)===String(s.id) ? {...x, principalPassword:creds.password} : x));
 setUserAccounts(p => (Array.isArray(p)?p:Object.values(p||{})).map(a => String(a.schoolId)===String(s.id) && a.role==="principal" ? {...a, username:creds.username, password:creds.password} : a));
 }
-toast("✅ Reset ho gaya — popup / school card me naya Login ID aur password dekho", "success");
+toast("✅ Reset done — see the new Login ID and password in the popup / school card", "success");
 };
 const whatsappCreds = (s) => {
 const mobile = s.principalMobile || s.contact;
 if (!mobile) { alert("Principal ka mobile number save nahi hai. School edit karke add karein."); return; }
 const isEm = String(s.principalUsername||"").indexOf("@")>0;
-if (!isEm && !s.principalPassword) { alert("Password saved nahi hai. Pehle 🔄 Reset dabao, phir WhatsApp bhejo."); return; }
-const msg = `🛡️ SchoolShield — Principal Login%0A%0A🏫 School: ${s.name}%0A👩‍💼 Principal: ${s.principalName||""}%0A%0A👤 Login ID: ${s.principalUsername||"principal_"+(s.name||"school").toLowerCase().split(" ")[0]}%0A🔑 Password: ${isEm ? encodeURIComponent("Email par aaye link se khud set karein (Forgot Password)") : (s.principalPassword||"principal123")}%0A%0A🔗 Login: https://schoolshield.pro%0A%0AYeh credentials sirf aapke liye hain. Kisi se share mat karein.`;
+if (!isEm && !s.principalPassword) { alert("Password is not saved. Tap 🔄 Reset first, then send on WhatsApp."); return; }
+const msg = `🛡️ SchoolShield — Principal Login%0A%0A🏫 School: ${s.name}%0A👩‍💼 Principal: ${s.principalName||""}%0A%0A👤 Login ID: ${s.principalUsername||"principal_"+(s.name||"school").toLowerCase().split(" ")[0]}%0A🔑 Password: ${isEm ? encodeURIComponent("Set your own password using the link sent to your email (Forgot Password)") : (s.principalPassword||"principal123")}%0A%0A🔗 Login: https://schoolshield.pro%0A%0AYeh credentials sirf aapke liye hain. Kisi se share mat karein.`;
 window.open(`https://wa.me/91${mobile}?text=${msg}`,"_blank");
 };
 const graceDaysForSchool = (school) => {
@@ -26932,7 +26932,7 @@ return (
 </div>
 <div style={{display:"flex", gap:6}}>
 <Btn onClick={()=>setViewCreds(showingCreds?null:s.id)} color={T.accent} small>{showingCreds?"Hide":"Show"}</Btn>
-<Btn onClick={()=>regenPrincipalCreds(s)} color={T.yellow} small>🔄 Reset</Btn>
+<Btn onClick={()=>regenPrincipalCreds(s)} color={T.yellow} small>{String(s.principalUsername||"").indexOf("@")>0 ? "📧 Reset Link" : "🔄 Reset"}</Btn>
 <Btn onClick={()=>whatsappCreds(s)} color={T.green} small>📲 WhatsApp</Btn>
 </div>
 </div>
@@ -26944,7 +26944,7 @@ return (
 </div>
 <div style={{background:T.card, borderRadius:8, padding:"6px 10px"}}>
 <p style={{fontSize:10, color:T.textMuted}}>PASSWORD</p>
-<p style={{fontWeight:700, color:T.accent, fontSize:13}}>{String(s.principalUsername||"").indexOf("@")>0 ? "🔒 Principal ka apna" : (s.principalPassword || "— Reset dabao")}</p>
+<p style={{fontWeight:700, color:T.accent, fontSize:13}}>{String(s.principalUsername||"").indexOf("@")>0 ? "🔒 Set by principal" : (s.principalPassword || "— Tap Reset")}</p>
 </div>
 </div>
 )}
@@ -26973,7 +26973,7 @@ window.open(`https://wa.me/91${s.founderMobile}?text=${msg}`,"_blank");
 </div>
 <div style={{background:T.card, borderRadius:8, padding:"6px 10px"}}>
 <p style={{fontSize:10, color:T.textMuted}}>PASSWORD</p>
-<p style={{fontWeight:700, color:"#8B5CF6", fontSize:13}}>{s.founderPassword}</p>
+<p style={{fontWeight:700, color:"#8B5CF6", fontSize:13}}>{String(s.founderUsername||"").indexOf("@")>0 ? "🔒 Set by founder" : s.founderPassword}</p>
 </div>
 </div>
 )}
@@ -33066,12 +33066,34 @@ cursor: atMax ? "default" : "pointer",
 <p style={{fontSize:10,color:T.textMuted,marginTop:4}}>Coordinator sirf inhi classes ke students dekh sakta hai</p>
 </div>
 )}
+{(editAcc.role==="principal" || editAcc.role==="founder") ? (
 <div>
-<p style={{fontSize:11, color:T.textMuted, marginBottom:3, fontWeight:600}}>🔑 Naya Password (khali chhodo = password wahi rahega)</p>
-<input type="text" value={editAcc.password||""} onChange={e=>setEditAcc(p=>({...p,password:e.target.value}))} placeholder="kam se kam 6 characters (parent), 8 (staff)"
+{!(editAcc.authUid && window.firebase && firebase.auth().currentUser && editAcc.authUid === firebase.auth().currentUser.uid) && (
+<div style={{marginBottom:8}}>
+<p style={{fontSize:11, color:T.textMuted, marginBottom:3, fontWeight:600}}>📧 Email (for login + password reset)</p>
+<input type="email" value={editAcc.email||""} onChange={e=>setEditAcc(p=>({...p,email:e.target.value}))} placeholder="name@email.com"
 style={{width:"100%", background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, padding:"8px 11px", fontSize:13, color:T.text, fontFamily:"Outfit,sans-serif"}} />
-<p style={{fontSize:10,color:T.textMuted,marginTop:4}}>Password badalne par naya Login ID bhi banega (jaise ..._v2). Save ke baad popup me dono dikhenge — turant share karo.</p>
+<p style={{fontSize:10,color:T.textMuted,marginTop:4}}>If you enter a new email, tap Save first, then send the reset link.</p>
 </div>
+)}
+<button type="button" onClick={async function(){
+var cu = (window.firebase && firebase.auth().currentUser) || null;
+var isSelf = !!(cu && editAcc.authUid && editAcc.authUid === cu.uid);
+var em = String((isSelf ? (cu && cu.email) : editAcc.email) || "").trim();
+if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em) || /@staff\.schoolshield\.app$/i.test(em)) { toast(isSelf ? "Your account is not linked to an email yet — ask the superadmin to add one" : "Enter a valid email and tap Save first", "error"); return; }
+var ok = await window.__ssSendReset(em);
+toast(ok ? "📧 Password reset link sent to " + em : "Reset link could not be sent — check the email", ok ? "success" : "error");
+}} style={{width:"100%", background:T.accent, color:"#000", border:"none", borderRadius:8, padding:"10px 12px", fontSize:13, fontWeight:700, cursor:"pointer"}}>🔑 Send password reset link</button>
+<p style={{fontSize:10,color:T.textMuted,marginTop:4}}>The link goes to the email — the new password is set from there. Login ID will not change.</p>
+</div>
+) : (
+<div>
+<p style={{fontSize:11, color:T.textMuted, marginBottom:3, fontWeight:600}}>🔑 New Password (leave blank to keep current)</p>
+<input type="text" value={editAcc.password||""} onChange={e=>setEditAcc(p=>({...p,password:e.target.value}))} placeholder="At least 6 characters (parent), 8 (staff)"
+style={{width:"100%", background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, padding:"8px 11px", fontSize:13, color:T.text, fontFamily:"Outfit,sans-serif"}} />
+<p style={{fontSize:10,color:T.textMuted,marginTop:4}}>Changing the password also creates a new Login ID (e.g. ..._v2). Both are shown in a popup after Save — share them right away.</p>
+</div>
+)}
 {editAcc.role==="parent" && (
 <div>
 <p style={{fontSize:11, color:T.textMuted, marginBottom:3, fontWeight:600}}>Student Naam</p>
