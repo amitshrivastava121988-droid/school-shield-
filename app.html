@@ -554,9 +554,42 @@ document.head.appendChild(earlyHideStyle);
     var app; try { app = fb().app('ssSecondary'); } catch (e) { app = fb().initializeApp(fb().app().options, 'ssSecondary'); }
     return app.auth();
   }
+  // Off / View / Edit as a plain map (Firestore rules cannot read the JSON string in `acc`)
+  var PERM_FIELDS = { vice_principal: 'vpPermissions', staff: 'staffPermissions', reception: 'receptionPermissions', accountant: 'accountantPermissions', coordinator: 'coordinatorPermissions', transport_head: 'transportHeadPermissions', librarian: 'librarianPermissions', hostel_manager: 'hostelManagerPermissions', store_keeper: 'storeKeeperPermissions', driver: 'driverPermissions', teacher: 'teacherPermissions' };
+  function permsMapOf(acc) {
+    var f = PERM_FIELDS[acc && acc.role], arr = f && acc[f], m = {};
+    if (Array.isArray(arr)) arr.forEach(function (x) {
+      var k = typeof x === 'string' ? x : (x && x.key); if (!k) return;
+      var md = typeof x === 'string' ? 'edit' : ((x && x.mode) || 'edit');
+      m[k] = (md === 'view' || md === 'edit') ? md : 'edit';
+    });
+    return m;
+  }
+  function permsSig(m) { m = m || {}; return JSON.stringify(Object.keys(m).sort().map(function (k) { return [k, m[k]]; })); }
+  // one-time (per page load) back-fill of `perms` on existing profiles — principal/founder/superadmin only
+  var permSynced = {}, permBusy = false;
+  root.__ssPermMigrate = async function (list) {
+    if (permBusy || !Array.isArray(list)) return;
+    var me = root.__ssMyProf; if (!me || ['superadmin', 'principal', 'founder'].indexOf(me.role) < 0) return;
+    permBusy = true;
+    try {
+      var db = fb().firestore();
+      for (var i = 0; i < list.length; i++) {
+        var a = list[i]; if (!a || !a.authUid || !PERM_FIELDS[a.role]) continue;
+        if (me.role !== 'superadmin' && String(a.schoolId) !== String(me.schoolId)) continue;
+        var want = permsMapOf(a), sig = permsSig(want);
+        if (permSynced[a.authUid] === sig) continue;
+        var ref = db.collection('users').doc(a.authUid), snap = await ref.get();
+        if (!snap.exists) continue;
+        if (permsSig(snap.data().perms) !== sig || snap.data().perms == null) await ref.set({ perms: want }, { merge: true });
+        permSynced[a.authUid] = sig;
+      }
+    } catch (e) { console.warn('[auth] perm migrate', e); }
+    permBusy = false;
+  };
   function profileOf(acc, uid, email) {
     var c = Object.assign({}, acc); delete c.password; delete c.authPending; c.authUid = uid;
-    return { role: acc.role, schoolId: acc.schoolId == null ? '' : String(acc.schoolId), active: acc.active !== false,
+    return { perms: permsMapOf(acc), role: acc.role, schoolId: acc.schoolId == null ? '' : String(acc.schoolId), active: acc.active !== false,
              username: acc.username, name: acc.name || '', accId: String(acc.id), studentId: acc.studentId == null ? '' : String(acc.studentId), email: email || '', acc: JSON.stringify(c) };
   }
   function sanitizedJson(a) { var c = Object.assign({}, a); delete c.password; delete c.authPending; return JSON.stringify(c); }
@@ -2007,6 +2040,75 @@ return typeof p==="string" ? "edit" : (p.mode||"edit");
 }
 function hasPermAccess(perms, key) { return getPermMode(perms,key)!=="off"; }
 function hasPermEdit(perms, key)   { return getPermMode(perms,key)==="edit"; }
+// ---- central Off / View / Edit enforcement ----
+const SS_ROLE_PERM_FIELD = { vice_principal:"vpPermissions", staff:"staffPermissions", reception:"receptionPermissions", accountant:"accountantPermissions", coordinator:"coordinatorPermissions", transport_head:"transportHeadPermissions", librarian:"librarianPermissions", hostel_manager:"hostelManagerPermissions", store_keeper:"storeKeeperPermissions", driver:"driverPermissions", teacher:"teacherPermissions" };
+const SS_ROLE_BASE_KEYS = { driver:["transport"], librarian:["library"], store_keeper:["inventory"], hostel_manager:["hostelmanagement"], reception:["admissionenquiry"] };
+// persisted data key -> permission section key
+const SS_PERSIST_PERM = { students:"students", teachers:"teachers", fees:"fees", feeStructure:"fees", feeDeleteRequests:"fees", collegeDiscounts:"fees", expenses:"expenses", timetable:"timetable", canteen:"canteen", gallery:"gallery", activities:"activities", homework:"homework", library:"library", syllabus:"syllabus", exams:"exams", examDuties:"exams", examAnswerSheets:"exams", collegeResults:"exams", disciplineLog:"disciplinereport", employees:"employees", hostelData:"hostelmanagement", onlineClasses:"onlineclasses", schoolPageData:"schoolpage", leaves:"leaves", buses:"transport", stopRequests:"transport", medicals:"healthgrowth", pickups:"allpickup", ptmSchedules:"meetingmanager", bonafideCertificates:"letterscerts", characterCertificates:"letterscerts", feeClearanceCertificates:"letterscerts", migrationCertificates:"letterscerts", studyCertificates:"letterscerts", transferCertificates:"letterscerts" };
+// screen (route) -> permission section key
+const SS_ROUTE_PERM = { students:"students", teachers:"teachers", leaves:"leaves", fees:"fees", feestructure:"fees", transport:"transport", timetable:"timetable", canteen:"canteen", gallery:"gallery", activities:"activities", homework:"homework", letterscerts:"letterscerts", accounts:"accounts", expenses:"expenses", datamanager:"datamanager", library:"library", exams:"exams", examduty:"exams", examresults:"exams", feedback:"feedback", disciplinereport:"disciplinereport", syllabus:"syllabus", webcam:"webcam", schoolpage:"schoolpage", visitors:"visitors", admissionenquiry:"admissionenquiry", hostelmanagement:"hostelmanagement", healthgrowth:"healthgrowth", allpickup:"allpickup", tripmanagement:"tripmanagement", onlineclasses:"onlineclasses", inventory:"inventory", meetingmanager:"meetingmanager", sports:"sports", alumni:"alumni", employees:"employees", staffdirectory:"staffdirectory" };
+function ssMyPerms(u) {
+  if (!u) return [];
+  var f = SS_ROLE_PERM_FIELD[u.role];
+  var p = f ? u[f] : null;
+  return Array.isArray(p) ? p : [];
+}
+// "off" | "view" | "edit" for the logged-in user and a permission section
+function ssEffectivePermMode(env, key) {
+  var role = env && env.role;
+  if (!role) return "edit";
+  if (["principal","founder","superadmin","parent","student"].indexOf(role) >= 0) return "edit";
+  var base = SS_ROLE_BASE_KEYS[role];
+  if (base && base.indexOf(key) >= 0) return "edit";
+  var m = getPermMode(env.perms || [], key);
+  if (role === "teacher") return m === "off" ? "edit" : m; // teachers: only explicit entries restrict
+  if (m !== "off") return m;
+  var d = EMPLOYEE_DEFAULT_SECTIONS.find(function (x) { return x.key === key; });
+  return d ? (d.defaultMode || "edit") : "off";
+}
+// called by usePersist before any save: true = block the change
+window.__ssBlockWrite = function (persistKey) {
+  var pk = SS_PERSIST_PERM[persistKey]; if (!pk) return false;
+  var env = window.__ssPermEnv; if (!env || window.__isDemoMode) return false;
+  var m = ssEffectivePermMode(env, pk);
+  if (m === "edit") return false;
+  var now = Date.now();
+  if (!window.__ssVoLast || now - window.__ssVoLast > 2500) {
+    window.__ssVoLast = now;
+    if (window.__ssToast) window.__ssToast(m === "view" ? "👁️ View only — you don't have permission to change this" : "🚫 You don't have access to this section", "error");
+  }
+  return true;
+};
+function ViewOnlyShell({ children }) {
+  const ref = useRef(null);
+  useEffect(function () {
+    var root = ref.current; if (!root) return;
+    var RE = /^(➕|＋|\+|✏|🗑|✎)|(^|\s)(add|new|create|edit|delete|remove|save|update|submit|approve|reject|assign|upload|publish|import|generate|issue|collect|deactivate|activate|mark|record|enroll|admit|renew)\b/i;
+    function sweep() {
+      root.querySelectorAll("button").forEach(function (b) {
+        if (b.getAttribute("data-vo-hid")) return;
+        var t = (b.textContent || "").trim();
+        if (!t || t.length > 40) return;
+        if (RE.test(t)) { b.setAttribute("data-vo-hid", "1"); b.style.display = "none"; }
+      });
+    }
+    sweep();
+    var mo = new MutationObserver(function () { sweep(); });
+    mo.observe(root, { childList: true, subtree: true });
+    return function () {
+      mo.disconnect();
+      root.querySelectorAll("[data-vo-hid]").forEach(function (b) { b.style.display = ""; b.removeAttribute("data-vo-hid"); });
+    };
+  }, []);
+  return (
+    <div>
+      <div style={{background:"#4F8EF720", border:"1px solid #4F8EF750", borderRadius:10, padding:"8px 12px", marginBottom:12, fontSize:12, fontWeight:600, color:"#4F8EF7"}}>
+        👁️ View only — you can look but cannot make changes in this section.
+      </div>
+      <div ref={ref}>{children}</div>
+    </div>
+  );
+}
 function generateAndShareReportPDF(opts) {
 var fileName = opts.fileName || "report.pdf";
 var title = opts.title || "Report";
@@ -2282,6 +2384,7 @@ setVal(emptyVal);
 return () => ref.off("value", onValue);
 }, [effectDep]); // GLOBAL_KEYS: key only; School-specific: key+schoolId
 const setPersist = (updater) => {
+if (window.__ssBlockWrite && window.__ssBlockWrite(key)) return;
 setVal(prev => {
 const next = typeof updater === "function" ? updater(prev) : updater;
 if (next === null || next === undefined) {
@@ -3844,7 +3947,7 @@ const setGreetingSettings = function(updater) {
   if (next.defaultLang !== prev.defaultLang) setGs_lang(next.defaultLang);
 };
 const [userAccounts, setUserAccounts] = usePersist("userAccounts", initUserAccounts);
-window.__ssSetUserAccounts = setUserAccounts; window.__ssUserAccounts = userAccounts; window.__ssSetSchools = setSchools;
+window.__ssToast = function (m, t) { try { toast(m, t); } catch (e) {} }; window.__ssSetUserAccounts = setUserAccounts; window.__ssUserAccounts = userAccounts; if (window.__ssPermMigrate && loggedInUser && userAccounts && userAccounts.length) window.__ssPermMigrate(userAccounts); window.__ssSetSchools = setSchools;
 const [decisionHistory, setDecisionHistory] = usePersist("decisionHistory", []);
 const [attendanceLogs, setAttendanceLogs] = usePersist("attendanceLogs", {});
 React.useEffect(function(){
@@ -6997,6 +7100,7 @@ var backBtn = canGoBack ? (
   </button>
 ) : null;
 const { role, currentSchool } = ctx;
+window.__ssPermEnv = { role: role, perms: ssMyPerms(ctx && ctx.loggedInUser) };
 const lockedKeys = getLockedNavKeys(currentSchool);
 if (lockedKeys.has(section) && role !== "superadmin" && role !== "founder") {
 const plan = currentSchool?.featurePlan || "basic";
@@ -7091,10 +7195,24 @@ else if (section === "sports") sectionContent = <SportsAchievementSection ctx={c
 else if (section === "alumni") sectionContent = <AlumniSection ctx={ctx} />;
 else if (section === "decisionengine") sectionContent = <SmartDecisionEngineSection ctx={ctx} />;
 else sectionContent = <div style={{color:T.textMuted}}>Section: {section}</div>;
+var _ssPk = SS_ROUTE_PERM[section];
+var _ssPm = _ssPk ? ssEffectivePermMode(window.__ssPermEnv, _ssPk) : "edit";
+if (_ssPm === "off") {
+  return (
+    <div>
+      {backBtn}
+      <div className="fadeUp" style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"60px 24px",textAlign:"center"}}>
+        <p style={{fontSize:48,marginBottom:12}}>🚫</p>
+        <p style={{fontSize:20,fontWeight:800,color:T.text,marginBottom:8}}>Access Denied</p>
+        <p style={{fontSize:13,color:T.textMuted,maxWidth:280}}>You don't have access to this section. Please contact the principal.</p>
+      </div>
+    </div>
+  );
+}
 return (
   <div>
     {backBtn}
-    {sectionContent}
+    {_ssPm === "view" ? <ViewOnlyShell>{sectionContent}</ViewOnlyShell> : sectionContent}
   </div>
 );
 }
