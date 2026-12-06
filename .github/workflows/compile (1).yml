@@ -1,0 +1,99 @@
+name: Compile JSX & Deploy
+
+on:
+  push:
+    branches: [main]
+    paths: ['app.html', 'index.html']
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Babel
+        run: |
+          npm install --save-dev \
+            @babel/core \
+            @babel/preset-react \
+            @babel/preset-env \
+            @babel/plugin-transform-optional-chaining \
+            @babel/plugin-transform-nullish-coalescing-operator \
+            @babel/plugin-transform-class-properties \
+            @babel/plugin-transform-logical-assignment-operators
+
+      - name: Pre-compile JSX
+        run: |
+          cat > compile.js << 'COMPILEOF'
+          const fs = require('fs');
+          const babel = require('@babel/core');
+
+          const html = fs.readFileSync('app.html', 'utf8');
+
+          const startTag = '<script type="text/babel" data-presets="react">';
+          const endTag = '</script>';
+
+          const startIdx = html.indexOf(startTag);
+          const contentStart = startIdx + startTag.length;
+
+          let endIdx = html.length;
+          while (endIdx > contentStart) {
+            endIdx = html.lastIndexOf(endTag, endIdx - 1);
+            if (endIdx < contentStart) break;
+            const between = html.slice(contentStart, endIdx);
+            if (!between.includes('<script')) break;
+          }
+
+          const jsxCode = html.slice(contentStart, endIdx);
+          console.log('JSX lines:', jsxCode.split('\n').length);
+
+          const result = babel.transformSync(jsxCode, {
+            filename: 'app.jsx',
+            presets: [
+              ['@babel/preset-env', { targets: { chrome: '90' }, modules: false }],
+              ['@babel/preset-react', { runtime: 'classic' }]
+            ],
+            plugins: [
+              '@babel/plugin-transform-optional-chaining',
+              '@babel/plugin-transform-nullish-coalescing-operator',
+              '@babel/plugin-transform-class-properties',
+              '@babel/plugin-transform-logical-assignment-operators'
+            ],
+            compact: false
+          });
+
+          const before = html.slice(0, startIdx);
+          const after = html.slice(endIdx + endTag.length);
+          fs.writeFileSync('app.html', before + '<script>' + result.code + endTag + after);
+          console.log('Done!');
+          COMPILEOF
+          node compile.js
+
+      - name: Optimize startup (no in-browser Babel, React loads before the app)
+        run: |
+          cat > optimize.js << 'OPTEOF'
+          const fs = require('fs');
+          let h = fs.readFileSync('app.html', 'utf8');
+          const before = h.length;
+          h = h.replace(/<script src="https:\/\/unpkg\.com\/@babel\/standalone[^>]*><\/script>\n?/, '');
+          h = h.replace(/(react\.production\.min\.js")\s+defer>/, '$1>');
+          h = h.replace(/(react-dom\.production\.min\.js")\s+defer>/, '$1>');
+          if (h.includes('text/babel')) { console.error('Compiled app still has text/babel script'); process.exit(1); }
+          fs.writeFileSync('app.html', h);
+          console.log('Optimized app.html', before, '->', h.length);
+          OPTEOF
+          node optimize.js
+
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./
+          publish_branch: gh-pages
+          exclude_assets: '.github,node_modules,package*.json,compile.js,optimize.js'
