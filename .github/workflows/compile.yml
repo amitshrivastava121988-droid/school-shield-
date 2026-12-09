@@ -42,12 +42,12 @@ jobs:
           const startIdx = html.indexOf(startTag);
           const contentStart = startIdx + startTag.length;
 
-          let endIdx = html.length;
-          while (endIdx > contentStart) {
-            endIdx = html.lastIndexOf(endTag, endIdx - 1);
-            if (endIdx < contentStart) break;
-            const between = html.slice(contentStart, endIdx);
-            if (!between.includes('<script')) break;
+          // JSX block ends at the FIRST real </script> after it starts
+          // (JSX strings use <\\/script>, so they never match here)
+          const endIdx = html.indexOf(endTag, contentStart);
+          if (startIdx === -1 || endIdx === -1) {
+            console.error('Babel script block not found');
+            process.exit(1);
           }
 
           const jsxCode = html.slice(contentStart, endIdx);
