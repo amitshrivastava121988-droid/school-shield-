@@ -49,15 +49,15 @@ if (clients.openWindow) return clients.openWindow("/");
 // ============================================================
 // OFFLINE APP-SHELL CACHING
 // ============================================================
-var CACHE_VERSION = "schoolshield-shell-v1";
+var CACHE_VERSION = "schoolshield-shell-v2";
 
 var APP_SHELL = [
 "/",
-"https://unpkg.com/react@18/umd/react.production.min.js",
-"https://unpkg.com/react-dom@18/umd/react-dom.production.min.js",
-"https://unpkg.com/@babel/standalone@7.23.9/babel.min.js",
+"https://unpkg.com/react@18.3.1/umd/react.production.min.js",
+"https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js",
 "https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js",
 "https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js",
+"https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js",
 "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js",
 "https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js",
 "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
