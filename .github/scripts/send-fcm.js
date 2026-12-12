@@ -1,171 +1,138 @@
-// ============================================================
-// SchoolShield — FCM Push Sender
-// Polls Firebase Realtime Database for unprocessed fcmTriggers
-// and sends real push notifications via FCM HTTP v1 API.
-// ============================================================
-const https = require('https');
-
-const DB_URL = 'https://school-shield-df230-default-rtdb.firebaseio.com';
-const PROJECT_ID = 'school-shield-df230';
-
-function httpRequest(method, url, headers, body) {
-return new Promise((resolve, reject) => {
-const data = body ? JSON.stringify(body) : null;
-const u = new URL(url);
-const opts = {
-method,
-hostname: u.hostname,
-path: u.pathname + u.search,
-headers: Object.assign({ 'Content-Type': 'application/json' }, headers || {}, data ? { 'Content-Length': Buffer.byteLength(data) } : {})
-};
-const req = https.request(opts, (res) => {
-let chunks = '';
-res.on('data', (c) => chunks += c);
-res.on('end', () => {
-let parsed = null;
-try { parsed = chunks ? JSON.parse(chunks) : null; } catch (e) { parsed = chunks; }
-if (res.statusCode >= 200 && res.statusCode < 300) resolve(parsed);
-else reject(new Error('HTTP ' + res.statusCode + ': ' + chunks));
-});
-});
-req.on('error', reject);
-if (data) req.write(data);
-req.end();
-});
-}
-
-// Get OAuth2 access token using the service account (JWT bearer flow, no extra npm deps)
-async function getAccessToken(serviceAccount) {
+// SchoolShield — FCM Push Sender (Firestore version)
+// kv collection se fcmTriggers padhta hai, push bhejta hai, phir trigger delete karta hai.
 const crypto = require('crypto');
-const nowSec = Math.floor(Date.now() / 1000);
-const header = { alg: 'RS256', typ: 'JWT' };
-const claim = {
-iss: serviceAccount.client_email,
-scope: 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore',
-aud: 'https://oauth2.googleapis.com/token',
-exp: nowSec + 3600,
-iat: nowSec
-};
-const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-const toSign = b64(header) + '.' + b64(claim);
-const signer = crypto.createSign('RSA-SHA256');
-signer.update(toSign);
-signer.end();
-const signature = signer.sign(serviceAccount.private_key).toString('base64url');
-const jwt = toSign + '.' + signature;
 
-return new Promise((resolve, reject) => {
-const bodyStr = 'grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=' + encodeURIComponent(jwt);
-const req = https.request({
-method: 'POST',
-hostname: 'oauth2.googleapis.com',
-path: '/token',
-headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(bodyStr) }
-}, (res) => {
-let chunks = '';
-res.on('data', (c) => chunks += c);
-res.on('end', () => {
-try {
-const parsed = JSON.parse(chunks);
-if (parsed.access_token) resolve(parsed.access_token);
-else reject(new Error('No access_token in response: ' + chunks));
-} catch (e) { reject(e); }
-});
-});
-req.on('error', reject);
-req.write(bodyStr);
-req.end();
-});
+const PROJECT_ID = 'school-shield-df230';
+const DOCS = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+const MAX_AGE_MS = 2 * 60 * 60 * 1000; // isse purane alerts nahi bheje jayenge
+
+const norm = (s) => String(s == null ? '' : s).replace(/^SCH_/, '');
+const safeKey = (s) => String(s).replace(/[^a-zA-Z0-9]/g, '_');
+let accessToken;
+
+async function getAccessToken(sa) {
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const unsigned = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({
+    iss: sa.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600
+  });
+  const signature = crypto.createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url');
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${signature}` })
+  });
+  const data = await r.json();
+  if (!data.access_token) throw new Error('Access token nahi mila: ' + JSON.stringify(data));
+  return data.access_token;
 }
 
-async function getUnprocessedTriggers(dbAuthToken) {
-const url = DB_URL + '/schoolshield/fcmTriggers.json' + (dbAuthToken ? ('?auth=' + dbAuthToken) : '');
-const data = await httpRequest('GET', url, {}, null);
-if (!data) return [];
-return Object.keys(data).map((key) => Object.assign({ _key: key }, data[key])).filter((t) => !t.processed);
+async function api(method, url, body) {
+  const r = await fetch(url, {
+    method,
+    headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (r.status === 404 && method === 'GET') return null;
+  if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
+  return r.json();
 }
 
-async function markProcessed(key, dbAuthToken) {
-const url = DB_URL + '/schoolshield/fcmTriggers/' + key + '.json' + (dbAuthToken ? ('?auth=' + dbAuthToken) : '');
-await httpRequest('PATCH', url, {}, { processed: true });
+async function queryEq(collectionId, field, value) {
+  const rows = await api('POST', DOCS + ':runQuery', {
+    structuredQuery: {
+      from: [{ collectionId }],
+      where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: value } } },
+      limit: 200
+    }
+  });
+  return rows.filter((x) => x.document).map((x) => x.document);
 }
 
-async function getTokensForTrigger(trigger, dbAuthToken) {
-const schoolId = trigger.schoolId;
-if (!schoolId) return [];
-const isAll = trigger.studentId === 'ALL' || trigger.isAll;
-if (isAll) {
-const url = DB_URL + '/schoolshield/fcmTokens/' + schoolId + '.json' + (dbAuthToken ? ('?auth=' + dbAuthToken) : '');
-const data = await httpRequest('GET', url, {}, null);
-if (!data) return [];
-return Object.values(data).map((v) => v.token).filter(Boolean);
-}
-const safePhone = (trigger.parentPhone || 'unknown').replace(/[^a-zA-Z0-9]/g, '_');
-const url = DB_URL + '/schoolshield/fcmTokens/' + schoolId + '/' + safePhone + '.json' + (dbAuthToken ? ('?auth=' + dbAuthToken) : '');
-const data = await httpRequest('GET', url, {}, null);
-return data && data.token ? [data.token] : [];
+const str = (doc, f) => doc?.fields?.[f]?.stringValue || '';
+const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+
+async function kvValue(docId) {
+  const doc = await api('GET', `${DOCS}/kv/${encodeURIComponent(docId)}`);
+  return doc ? parse(str(doc, 'v')) : null;
 }
 
-async function sendFcmMessage(accessToken, token, title, body, dataPayload) {
-const url = 'https://fcm.googleapis.com/v1/projects/' + PROJECT_ID + '/messages:send';
-const message = {
-message: {
-token: token,
-notification: { title: title, body: body },
-webpush: {
-notification: { icon: '/icon-192.png', badge: '/icon-192.png' },
-fcm_options: { link: '/' }
-},
-data: dataPayload || {}
-}
-};
-try {
-await httpRequest('POST', url, { Authorization: 'Bearer ' + accessToken }, message);
-return true;
-} catch (e) {
-console.log('Send failed for a token:', e.message);
-return false;
-}
+// Student ke parent ke token keys (app phone ya username se token save karta hai)
+async function parentKeys(sid, studentId, parentPhone) {
+  const keys = new Set();
+  if (parentPhone) keys.add(safeKey(parentPhone));
+  if (studentId) {
+    for (const u of await queryEq('users', 'studentId', String(studentId))) {
+      if (norm(str(u, 'schoolId')) !== sid || str(u, 'role') !== 'parent') continue;
+      const acc = parse(str(u, 'acc')) || {};
+      [acc.phone, str(u, 'username')].filter(Boolean).forEach((k) => keys.add(safeKey(k)));
+    }
+    const students = await kvValue(`S_${encodeURIComponent(sid)}__students`);
+    const list = typeof students === 'string' ? parse(students) : students;
+    const st = Object.values(list || {}).find((s) => s && String(s.id) === String(studentId));
+    if (st?.parentPhone) keys.add(safeKey(st.parentPhone));
+  }
+  return [...keys];
 }
 
-async function processOnce(accessToken, dbAuthToken) {
-const triggers = await getUnprocessedTriggers(dbAuthToken);
-if (triggers.length === 0) return 0;
-console.log('Found', triggers.length, 'unprocessed trigger(s)');
-for (const t of triggers) {
-const tokens = await getTokensForTrigger(t, dbAuthToken);
-console.log('Trigger', t._key, '-> sending to', tokens.length, 'device(s)');
-const title = (t.type === 'PANIC' || t.isPanic) ? '🚨 SchoolShield Alert' : 'SchoolShield';
-const body = t.message || 'You have a new alert';
-for (const tok of tokens) {
-await sendFcmMessage(accessToken, tok, title, body, { alertId: String(t.id || ''), type: String(t.type || '') });
+async function tokensFor(t, sid) {
+  const all = (await kvValue(`S_${encodeURIComponent(sid)}__fcmTokens`)) || {};
+  const studentId = t.studentId || t.forStudentId;
+  if (studentId === 'ALL' || t.isAll) return [...new Set(Object.values(all).map((v) => v?.token).filter(Boolean))];
+  if (t.forEmployee) return [];
+  const keys = await parentKeys(sid, studentId, t.parentPhone);
+  return [...new Set(keys.map((k) => all[k]?.token).filter(Boolean))];
 }
-await markProcessed(t._key, dbAuthToken);
+
+async function send(token, t) {
+  const title = t.title || (t.isPanic || t.type === 'PANIC' ? '🚨 SchoolShield Alert' : 'SchoolShield');
+  const body = t.body || t.message || 'You have a new alert';
+  try {
+    await api('POST', `https://fcm.googleapis.com/v1/projects/${PROJECT_ID}/messages:send`, {
+      message: {
+        token,
+        notification: { title, body },
+        webpush: { headers: { Urgency: 'high' }, notification: { icon: '/icon-192.png', badge: '/icon-192.png' }, fcm_options: { link: 'https://schoolshield.pro/app.html' } },
+        data: { alertId: String(t.id || ''), type: String(t.type || '') }
+      }
+    });
+    console.log('  sent');
+  } catch (e) {
+    console.log('  send failed:', e.message);
+  }
 }
-return triggers.length;
+
+async function processOnce() {
+  for (const doc of await queryEq('kv', 'k', 'fcmTriggers')) {
+    const url = `https://firestore.googleapis.com/v1/${doc.name}`;
+    try {
+      const t = parse(str(doc, 'v'));
+      if (t && !t.processed && Date.now() - (t.triggeredAt || 0) < MAX_AGE_MS) {
+        const sid = norm(t.schoolId || str(doc, 'sid'));
+        const tokens = sid && sid !== '_g' ? await tokensFor(t, sid) : [];
+        console.log(`Trigger ${str(doc, 'id')} (${t.type}) -> ${tokens.length} device(s)`);
+        for (const token of tokens) await send(token, t);
+      }
+      await api('DELETE', url);
+    } catch (e) {
+      console.log('Trigger error:', e.message);
+    }
+  }
 }
 
 async function main() {
-const saJson = process.env.FIREBASE_SERVICE_ACCOUNT;
-if (!saJson) { console.error('Missing FIREBASE_SERVICE_ACCOUNT env var'); process.exit(1); }
-const serviceAccount = JSON.parse(saJson);
-const dbAuthToken = process.env.FIREBASE_DB_SECRET || null;
-
-const accessToken = await getAccessToken(serviceAccount);
-console.log('Got FCM access token');
-
-// Poll for ~4.5 minutes, checking every 15 seconds, to stay under GitHub's
-// minimum ~5 minute cron interval while still feeling near-instant.
-const endTime = Date.now() + (4.5 * 60 * 1000);
-while (Date.now() < endTime) {
-try {
-await processOnce(accessToken, dbAuthToken);
-} catch (e) {
-console.log('Poll error:', e.message);
-}
-await new Promise((r) => setTimeout(r, 15000));
-}
-console.log('Polling window ended.');
+  const sa = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (!sa) throw new Error('FIREBASE_SERVICE_ACCOUNT secret missing hai');
+  accessToken = await getAccessToken(JSON.parse(sa));
+  const end = Date.now() + 4.5 * 60 * 1000;
+  do {
+    try { await processOnce(); } catch (e) { console.log('Poll error:', e.message); }
+    await new Promise((r) => setTimeout(r, 15000));
+  } while (Date.now() < end);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
+module.exports = { processOnce };
