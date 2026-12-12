@@ -22,6 +22,8 @@ try { messaging = firebase.messaging(); } catch (e) { messaging = null; }
 
 if (messaging) {
 messaging.onBackgroundMessage(function (payload) {
+// "notification" wale message browser khud dikhata hai, dobara mat dikhao
+if (payload.notification) return;
 var title = (payload.notification && payload.notification.title) || "SchoolShield";
 var options = {
 body: (payload.notification && payload.notification.body) || "",
