@@ -19,4 +19,6 @@ jobs:
       - name: Poll and send FCM pushes
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          WA_TOKEN: ${{ secrets.WA_TOKEN }}
+          WA_PHONE_ID: ${{ secrets.WA_PHONE_ID }}
         run: node .github/scripts/send-fcm.js
