@@ -105,6 +105,53 @@ async function send(token, t) {
   }
 }
 
+async function studentList(sid) {
+  const v = await kvValue(`S_${encodeURIComponent(sid)}__students`);
+  return Object.values((typeof v === 'string' ? parse(v) : v) || {}).filter(Boolean);
+}
+
+// 10 digit number ke aage 91 lagata hai; galat number chhod deta hai
+function waNumber(phone) {
+  const d = String(phone || '').replace(/\D/g, '').replace(/^0+/, '');
+  if (d.length === 10) return '91' + d;
+  return d.length === 12 && d.startsWith('91') ? d : null;
+}
+
+// WhatsApp sirf PANIC alert par (har message ka paisa lagta hai)
+async function sendWhatsApp(t, sid) {
+  const { WA_TOKEN, WA_PHONE_ID, WA_TEMPLATE = 'panic_alert' } = process.env;
+  if (!WA_TOKEN || !WA_PHONE_ID || t.type !== 'PANIC') return;
+
+  let phones = [t.parentPhone];
+  if (t.studentId === 'ALL') phones = (await studentList(sid)).map((s) => s.parentPhone);
+  else if (!t.parentPhone && t.studentId) {
+    phones = (await studentList(sid)).filter((s) => String(s.id) === String(t.studentId)).map((s) => s.parentPhone);
+  }
+  const numbers = [...new Set(phones.map(waNumber).filter(Boolean))];
+  const text = String(t.message || 'Emergency alert').replace(/\s+/g, ' ').slice(0, 500);
+
+  let ok = 0;
+  for (const to of numbers) {
+    try {
+      const r = await fetch(`https://graph.facebook.com/v23.0/${WA_PHONE_ID}/messages`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + WA_TOKEN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to,
+          type: 'template',
+          template: { name: WA_TEMPLATE, language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text }] }] }
+        })
+      });
+      if (r.ok) ok++;
+      else console.log('  WhatsApp failed, code:', (await r.json()).error?.code); // number log me nahi chhapte
+    } catch (e) {
+      console.log('  WhatsApp error:', e.message);
+    }
+  }
+  console.log(`  WhatsApp: ${ok}/${numbers.length}`);
+}
+
 async function processOnce() {
   for (const doc of await queryEq('kv', 'k', 'fcmTriggers')) {
     const url = `https://firestore.googleapis.com/v1/${doc.name}`;
@@ -115,6 +162,7 @@ async function processOnce() {
         const tokens = sid && sid !== '_g' ? await tokensFor(t, sid) : [];
         console.log(`Trigger ${str(doc, 'id')} (${t.type}) -> ${tokens.length} device(s)`);
         for (const token of tokens) await send(token, t);
+        if (sid && sid !== '_g') await sendWhatsApp(t, sid);
       }
       await api('DELETE', url);
     } catch (e) {
