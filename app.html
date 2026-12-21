@@ -66,6 +66,17 @@ document.head.appendChild(earlyHideStyle);
   .ss-cal-day{min-height:90px!important;}
   .ss-cal-event{font-size:11px!important;}
 }
+
+/* ===== Royal Blue Silver Glass theme ===== */
+[data-theme="royalglass"] body{background:radial-gradient(1200px 700px at 12% -10%,rgba(255,255,255,.95),transparent 60%),radial-gradient(900px 600px at 100% 10%,rgba(120,170,255,.35),transparent 55%),linear-gradient(160deg,#EEF3FA 0%,#CFDBEE 45%,#B7C8E3 100%) fixed !important;}
+[data-theme="royalglass"] [style*="background: rgb(244, 248, 254)"],[data-theme="royalglass"] [style*="background-color: rgb(244, 248, 254)"]{background:linear-gradient(145deg,rgba(255,255,255,.78),rgba(226,236,252,.48)) !important;-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);box-shadow:0 10px 30px rgba(20,60,140,.16),inset 0 1px 0 rgba(255,255,255,.95),inset 0 0 0 1px rgba(255,255,255,.55) !important;}
+[data-theme="royalglass"] [style*="background: rgb(234, 241, 252)"],[data-theme="royalglass"] [style*="background-color: rgb(234, 241, 252)"]{background:rgba(255,255,255,.42) !important;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);}
+[data-theme="royalglass"] [style*="background: rgb(240, 245, 253)"],[data-theme="royalglass"] [style*="background-color: rgb(240, 245, 253)"]{background:rgba(255,255,255,.7) !important;box-shadow:inset 0 2px 5px rgba(20,60,140,.10),inset 0 0 0 1px rgba(255,255,255,.8) !important;}
+[data-theme="royalglass"] [style*="background: rgb(18, 50, 122)"],[data-theme="royalglass"] [style*="background-color: rgb(18, 50, 122)"]{background:linear-gradient(165deg,#2255C8 0%,#12327A 55%,#0B2157 100%) !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 22px rgba(11,33,87,.35) !important;}
+[data-theme="royalglass"] [style*="background: rgb(29, 95, 224)"],[data-theme="royalglass"] [style*="background-color: rgb(29, 95, 224)"]{background:linear-gradient(180deg,#5C98FF 0%,#1D5FE0 48%,#1048B8 100%) !important;box-shadow:0 5px 16px rgba(29,95,224,.45),inset 0 1px 0 rgba(255,255,255,.55) !important;}
+[data-theme="royalglass"] ::-webkit-scrollbar{width:9px;height:9px}
+[data-theme="royalglass"] ::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#E8EEF7,#9FB2D0);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+[data-theme="royalglass"] ::-webkit-scrollbar-track{background:rgba(255,255,255,.35)}
 </style>
 <!-- PWA Manifest -->
 <link rel="manifest" href="manifest.json" />
@@ -1948,6 +1959,23 @@ const THEMES = {
     navBg: "#064E3B",
     inputBg: "#F0FDF4",
     shadow: "rgba(16,185,129,0.12)"
+  },
+  royalglass: {
+    bg: "#DDE7F5",
+    surface: "#EAF1FC",
+    card: "#F4F8FE",
+    border: "#B9CBE6",
+    accent: "#1D5FE0",
+    green: "#0E9F6E",
+    yellow: "#D97706",
+    red: "#DC2626",
+    purple: "#6D5BD0",
+    text: "#0B2A6B",
+    textMuted: "#5B6F96",
+    textSub: "#33508F",
+    navBg: "#12327A",
+    inputBg: "#F0F5FD",
+    shadow: "rgba(29,95,224,0.22)"
   }
 };
 const THEME_META = {
@@ -1990,6 +2018,11 @@ const THEME_META = {
     label: "Mint",
     icon: "🍃",
     desc: "Fresh green"
+  },
+  royalglass: {
+    label: "Royal Glass",
+    icon: "💎",
+    desc: "Royal Blue Silver Glass"
   }
 };
 let T = {
