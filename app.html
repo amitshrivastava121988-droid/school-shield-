@@ -10573,9 +10573,9 @@ function LoginScreen({
       saLogin();
       return;
     }
-    const acc = (userAccounts || []).find(a => a.username === loginUsername && a.password === pw && a.active);
+    const acc = window.__isDemoMode === true ? (userAccounts || []).find(a => a.username === loginUsername && a.password === pw && a.active) : null; // plaintext login ONLY for in-memory demo mode
     if (!acc) {
-      const rollAcc = (userAccounts || []).find(a => a.loginType === "rollno" && a.username === loginUsername && a.password === pw && a.active);
+      const rollAcc = window.__isDemoMode === true ? (userAccounts || []).find(a => a.loginType === "rollno" && a.username === loginUsername && a.password === pw && a.active) : null;
       if (rollAcc) {
         ssResetLoginAttempts(loginUsername);
         setRole(rollAcc.role);
