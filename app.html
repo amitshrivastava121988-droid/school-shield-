@@ -237,7 +237,7 @@ document.head.appendChild(earlyHideStyle);
         var changed = lastUid !== null && u.uid !== lastUid;
         var go = function () { lastUid = u.uid; resolveReady(); if (changed) self._restartAll(); };
         if (u.isAnonymous) { root.__ssMyProf = null; go(); }
-        else if (root.__ssGetProfile) { root.__ssGetProfile(u.uid).then(function () { go(); try { root.__ssPublishPublicPage(self); } catch (e) {} }, go); }
+        else if (root.__ssGetProfile) { root.__ssGetProfile(u.uid).then(function () { go(); try { root.__ssPublishPublicPage(self); } catch (e) {} try { if (root.__ssMyProf && root.__ssMyProf.mustChangePw === true && root.__ssForcePwChange) root.__ssForcePwChange(u); } catch (e) {} }, go); }
         else go();
       });
     } catch (e) { resolveReady(); }
@@ -547,12 +547,47 @@ document.head.appendChild(earlyHideStyle);
   function canProvision() { return ensureProf().then(function (p) { return !!p && HEADS.indexOf(p.role) >= 0; }); }
   function staffEmail(u) { return String(u || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '-') + '@staff.schoolshield.app'; }
   root.__ssStaffEmail = staffEmail;
+  // Simple first-time password: 3 consonant+vowel syllables + 3 digits, e.g. "bakori472" (9 chars, easy to read/say).
+  // User MUST change it at first login (see __ssForcePwChange). Stored only as a Firebase Auth hash.
   function genPw() {
-    var ch = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', out = '', arr = new Uint32Array(10);
+    var C = 'bdfghjkmnprstvz', V = 'aeiou', out = '', arr = new Uint32Array(6);
     (root.crypto || {}).getRandomValues ? root.crypto.getRandomValues(arr) : arr.forEach(function (_, i) { arr[i] = Math.floor(Math.random() * 4294967295); });
-    for (var i = 0; i < 10; i++) out += ch.charAt(arr[i] % ch.length);
-    return out;
+    for (var i = 0; i < 3; i++) out += C.charAt(arr[i * 2] % C.length) + V.charAt(arr[i * 2 + 1] % V.length);
+    var d = new Uint32Array(1);
+    (root.crypto || {}).getRandomValues ? root.crypto.getRandomValues(d) : (d[0] = Math.floor(Math.random() * 4294967295));
+    return out + String(100 + (d[0] % 900));
   }
+  root.__ssSimplePw = genPw;
+  // Blocking "set your own password" screen shown on first login (profile.mustChangePw === true)
+  root.__ssForcePwChange = function (u) {
+    if (!u || document.getElementById('ss-force-pw')) return;
+    var o = document.createElement('div'); o.id = 'ss-force-pw';
+    o.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(10,15,30,.92);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif';
+    o.innerHTML = '<div style="background:#fff;color:#111;border-radius:14px;padding:22px;width:100%;max-width:380px">'
+      + '<h3 style="margin:0 0 6px">Set your new password</h3>'
+      + '<p style="margin:0 0 12px;font-size:13px;color:#555">Your first password was only temporary. Use at least 8 characters, with both letters and numbers.</p>'
+      + '<input id="ssfp1" type="password" placeholder="New password" autocomplete="new-password" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #ccc;border-radius:8px">'
+      + '<input id="ssfp2" type="password" placeholder="Confirm new password" autocomplete="new-password" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #ccc;border-radius:8px">'
+      + '<div id="ssfpm" style="color:#c00;font-size:13px;min-height:18px;margin-bottom:8px"></div>'
+      + '<button id="ssfpb" style="width:100%;padding:11px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-weight:700">Save password</button>'
+      + '<button id="ssfpo" style="width:100%;padding:9px;border:0;background:none;color:#666;margin-top:6px;font-size:13px">Log out</button></div>';
+    document.body.appendChild(o);
+    var msg = function (t) { document.getElementById('ssfpm').textContent = t; };
+    document.getElementById('ssfpo').onclick = function () { try { fb().auth().signOut(); } catch (e) {} o.remove(); };
+    document.getElementById('ssfpb').onclick = async function () {
+      var a = document.getElementById('ssfp1').value, b = document.getElementById('ssfp2').value;
+      if (a.length < 8 || !/[A-Za-z]/.test(a) || !/[0-9]/.test(a)) { msg('Use at least 8 characters, with both letters and numbers'); return; }
+      if (a !== b) { msg('The two passwords do not match'); return; }
+      try {
+        await u.updatePassword(a);
+        await fb().firestore().collection('users').doc(u.uid).set({ mustChangePw: false }, { merge: true });
+        if (root.__ssMyProf) root.__ssMyProf.mustChangePw = false;
+        o.remove();
+      } catch (e) {
+        msg(e && e.code === 'auth/requires-recent-login' ? 'Please log out, log in again, then change your password' : 'Could not change the password, please try again');
+      }
+    };
+  };
   function secondaryAuth() {
     var app; try { app = fb().app('ssSecondary'); } catch (e) { app = fb().initializeApp(fb().app().options, 'ssSecondary'); }
     return app.auth();
@@ -621,7 +656,7 @@ document.head.appendChild(earlyHideStyle);
     if (!uid) throw new Error('could not create unique login id');
     try { await sa.signOut(); } catch (e) {}
     var a2 = Object.assign({}, acc, { username: username });
-    await fb().firestore().collection('users').doc(uid).set(profileOf(a2, uid, email));
+    await fb().firestore().collection('users').doc(uid).set(Object.assign(profileOf(a2, uid, email), { mustChangePw: true }));
     return { uid: uid, username: username, email: email };
   }
   function setState(accId, patch) {
@@ -62467,9 +62502,7 @@ function SchoolsSection({
   };
   const genPrincipalCreds = (schoolId, schoolName) => {
     const schoolSlug = (schoolName || "school").toLowerCase().replace(/\s+/g, "_").slice(0, 12);
-    const randPw = Array.from({
-      length: 10
-    }, () => "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"[Math.floor(Math.random() * 54)]).join("");
+    const randPw = window.__ssSimplePw();
     const sidPrefix = String(schoolId).replace(/[^0-9]/g, "") || String(schoolId).replace(/[^a-zA-Z0-9]/g, "").slice(0, 4);
     return {
       username: sidPrefix + "principal_" + schoolSlug,
@@ -62505,7 +62538,7 @@ function SchoolsSection({
       active: true
     };
     const founderSlug = (d.name || "school").toLowerCase().replace(/\s+/g, "_").slice(0, 12);
-    const founderPw = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const founderPw = window.__ssSimplePw();
     const founderSidPrefix = String(newId).replace(/[^0-9]/g, "") || String(newId).replace(/[^a-zA-Z0-9]/g, "").slice(0, 4);
     const founderAcc = {
       id: Date.now() + 1,
@@ -62817,9 +62850,7 @@ function SchoolsSection({
         if (needsFix) {
           fixedCount++;
           const slug = (s.name || "school").toLowerCase().replace(/\s+/g, "_").slice(0, 12);
-          const pw = Array.from({
-            length: 10
-          }, () => "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"[Math.floor(Math.random() * 54)]).join("");
+          const pw = window.__ssSimplePw();
           const sidPfxFix = String(s.id).replace(/[^0-9]/g, "") || String(s.id).replace(/[^a-zA-Z0-9]/g, "").slice(0, 4);
           const username = sidPfxFix + "principal_" + slug;
           return {
@@ -75544,8 +75575,8 @@ function SuperAdminChangePasswordSection({
       toast("Please fill all fields ❗", "error");
       return;
     }
-    if (newPass.length < 6) {
-      toast("New password must be at least 6 characters ❗", "error");
+    if (newPass.length < 8 || !/[A-Za-z]/.test(newPass) || !/[0-9]/.test(newPass)) {
+      toast("Password kam se kam 8 characters ka ho, letter aur number dono ke saath ❗", "error");
       return;
     }
     if (newPass !== confirmPass) {
@@ -77732,7 +77763,7 @@ function AccountsSection({
   });
   const resetPassword = id => {
     const acc = userAccounts.find(a => a.id === id);
-    const newPw = acc.phone ? acc.phone.slice(-4) : Math.random().toString(36).slice(2, 8);
+    const newPw = window.__ssSimplePw();
     setUserAccounts(p => p.map(a => a.id === id ? {
       ...a,
       password: newPw
