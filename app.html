@@ -235,6 +235,54 @@ document.head.appendChild(earlyHideStyle);
     return false;
   };
 
+  // ---------- userAccounts: har school ka alag doc (S_<sid>__userAccounts) ----------
+  function isAccountsPath(p) { return p && !p.container && p.kind === 'G' && p.k === 'userAccounts' && (!p.rest || !p.rest.length); }
+  function accList(v) {
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } }
+    if (!v || typeof v !== 'object') return [];
+    return (Array.isArray(v) ? v : Object.keys(v).map(function (k) { return v[k]; })).filter(Boolean);
+  }
+  function accSid(a) { return a.schoolId == null || a.schoolId === '' ? '' : norm(a.schoolId); }
+  // superadmin ke liye: saare docs jod kar ek list (school doc purane global doc se upar)
+  function mergeAccounts(qs) {
+    var byId = {}, order = [], legacy = [], school = [], old = false;
+    qs.forEach(function (d) {
+      var x = d.data(), l = accList(parseV(d));
+      if (x.sid === '_g') { legacy = legacy.concat(l); if (l.some(accSid)) old = true; }
+      else school = school.concat(l.filter(function (a) { return accSid(a) === x.sid; }));
+    });
+    legacy.concat(school).forEach(function (a) { var id = String(a.id); if (!(id in byId)) order.push(id); byId[id] = a; });
+    return { list: order.map(function (id) { return byId[id]; }), old: old };
+  }
+  DB.prototype._accountsDoc = function () {
+    var ms = this._mySid();
+    return this.col.doc(ms ? docIdOf({ kind: 'S', sid: ms, k: 'userAccounts' }) : 'G__userAccounts');
+  };
+  DB.prototype._accountsValue = function (qs) {
+    var self = this, m = mergeAccounts(qs);
+    if (m.old && !self._accMig) { // purana global data: school-wise baant do
+      self._accMig = 1;
+      setTimeout(function () { self._saveAllAccounts(function (cur) { return cur; }).catch(function (e) { console.warn('account split failed', e); }).then(function () { self._accMig = 0; }); }, 0);
+    }
+    return m.list.length ? JSON.stringify(m.list) : null;
+  };
+  DB.prototype._saveAllAccounts = function (mutate) {
+    var self = this;
+    return self.col.where('k', '==', 'userAccounts').get().then(function (qs) {
+      var cur = mergeAccounts(qs).list, next = accList(mutate(JSON.stringify(cur))), groups = { _g: [] };
+      next.forEach(function (a) { var sid = accSid(a) || '_g'; (groups[sid] = groups[sid] || []).push(a); });
+      var writes = Object.keys(groups).map(function (sid) {
+        var ref = self.col.doc(sid === '_g' ? 'G__userAccounts' : docIdOf({ kind: 'S', sid: sid, k: 'userAccounts' }));
+        return { ref: ref, data: { k: 'userAccounts', id: '', sid: sid, v: JSON.stringify(JSON.stringify(groups[sid])), t: self.fb.firestore.FieldValue.serverTimestamp() } };
+      });
+      qs.forEach(function (d) { var sid = d.data().sid; if (sid !== '_g' && !groups[sid]) writes.push({ ref: d.ref, data: null }); });
+      var chunks = []; for (var i = 0; i < writes.length; i += 400) chunks.push(writes.slice(i, i + 400));
+      return chunks.reduce(function (pr, ch) {
+        return pr.then(function () { var b = self.fs.batch(); ch.forEach(function (w) { if (w.data) b.set(w.ref, w.data); else b.delete(w.ref); }); return b.commit(); });
+      }, Promise.resolve());
+    });
+  };
+
   // ---------- DB ----------
   function DB(firebase) {
     this.fb = firebase;
@@ -318,12 +366,29 @@ document.head.appendChild(earlyHideStyle);
     var self = this;
     return self._ready.then(function () {
       if (p.container) return self._containerQuery(p.container).get().then(function (qs) { return self._assemble(p.container, qs); });
+      if (isAccountsPath(p)) {
+        if (self._isSuper()) return self.col.where('k', '==', 'userAccounts').get().then(function (qs) { return self._accountsValue(qs); });
+        return self._accountsDoc().get().then(function (s) { return s.exists ? parseV(s) : null; });
+      }
       return self.col.doc(docIdOf(p)).get().then(function (s) { return self._withCreds(p, s.exists ? getIn(parseV(s), p.rest) : null); });
     });
   };
   DB.prototype._txn = function (p, mutate) {
     var self = this, docRef = self.col.doc(docIdOf(p));
     return self._ready.then(function () {
+      if (isAccountsPath(p)) {
+        if (self._isSuper()) return self._saveAllAccounts(mutate);
+        var mine = self._mySid();
+        if (mine) { // principal/VP: sirf apne school ke accounts
+          docRef = self._accountsDoc();
+          return self.fs.runTransaction(function (tx) {
+            return tx.get(docRef).then(function (s) {
+              var next = accList(mutate(s.exists ? parseV(s) : null)).filter(function (a) { return accSid(a) === mine; });
+              tx.set(docRef, { k: 'userAccounts', id: '', sid: mine, v: JSON.stringify(JSON.stringify(next)), t: self.fb.firestore.FieldValue.serverTimestamp() });
+            });
+          });
+        }
+      }
       return self.fs.runTransaction(function (tx) {
         return tx.get(docRef).then(function (s) {
           var cur = s.exists ? parseV(s) : null, ex = s.exists ? s.data() : null;
@@ -468,10 +533,12 @@ document.head.appendChild(earlyHideStyle);
       entry.last = undefined;
       db._ready.then(function () {
         if (entry.dead) return;
-        var target = p.container ? db._containerQuery(p.container) : db.col.doc(docIdOf(p));
+        var allAcc = isAccountsPath(p) && db._isSuper();
+        var target = p.container ? db._containerQuery(p.container) : allAcc ? db.col.where('k', '==', 'userAccounts') : isAccountsPath(p) ? db._accountsDoc() : db.col.doc(docIdOf(p));
         entry.unsub = target.onSnapshot(function (s) {
           var val;
           if (p.container) val = db._assemble(p.container, s);
+          else if (allAcc) val = db._accountsValue(s);
           else val = s.exists ? getIn(parseV(s), p.rest) : null;
           if (isSchoolListPath(p)) { db._withCreds(p, val).then(deliver, function () { deliver(val); }); } else deliver(val);
         }, fail);
@@ -600,6 +667,66 @@ document.head.appendChild(earlyHideStyle);
         msg(e && e.code === 'auth/requires-recent-login' ? 'Please log out, log in again, then change your password' : 'Could not change the password, please try again');
       }
     };
+  };
+  // Logged-in user apna password kabhi bhi badal sakta hai
+  root.__ssChangePassword = function () {
+    var u = fb().auth().currentUser;
+    if (!u || u.isAnonymous) { alert('Demo mode mein password change nahi hota.'); return; }
+    if (document.getElementById('ss-change-pw')) return;
+    var o = document.createElement('div'); o.id = 'ss-change-pw';
+    o.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(10,15,30,.92);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif';
+    var inp = function (id, ph, ac) { return '<input id="' + id + '" type="password" placeholder="' + ph + '" autocomplete="' + ac + '" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;border:1px solid #ccc;border-radius:8px">'; };
+    o.innerHTML = '<div style="background:#fff;color:#111;border-radius:14px;padding:22px;width:100%;max-width:380px"><h3 style="margin:0 0 10px">Change password</h3>'
+      + inp('sscp0', 'Current password', 'current-password') + inp('sscp1', 'New password (8+, letters and numbers)', 'new-password') + inp('sscp2', 'Confirm new password', 'new-password')
+      + '<div id="sscpm" style="color:#c00;font-size:13px;min-height:18px;margin-bottom:8px"></div>'
+      + '<button id="sscpb" style="width:100%;padding:11px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-weight:700">Save password</button>'
+      + '<button id="sscpx" style="width:100%;padding:9px;border:0;background:none;color:#666;margin-top:6px">Cancel</button></div>';
+    document.body.appendChild(o);
+    var el = function (id) { return document.getElementById(id); };
+    el('sscpx').onclick = function () { o.remove(); };
+    el('sscpb').onclick = async function () {
+      var cur = el('sscp0').value, a = el('sscp1').value, msg = el('sscpm');
+      if (a.length < 8 || !/[A-Za-z]/.test(a) || !/[0-9]/.test(a)) { msg.textContent = 'Use at least 8 characters, with both letters and numbers'; return; }
+      if (a !== el('sscp2').value) { msg.textContent = 'The two passwords do not match'; return; }
+      el('sscpb').disabled = true;
+      try {
+        await u.reauthenticateWithCredential(fb().auth.EmailAuthProvider.credential(u.email, cur));
+        await u.updatePassword(a);
+      } catch (e) {
+        msg.textContent = e && (e.code === 'auth/wrong-password' || e.code === 'auth/invalid-credential') ? 'Current password galat hai' : 'Password change nahi hua, dobara try karein';
+        el('sscpb').disabled = false; return;
+      }
+      try { await fb().firestore().collection('users').doc(u.uid).set({ mustChangePw: false }, { merge: true }); } catch (e) { console.warn('mustChangePw update failed', e); }
+      if (root.__ssMyProf) root.__ssMyProf.mustChangePw = false;
+      o.remove(); alert('Password badal gaya ✅');
+    };
+  };
+  // Parent ko sirf apne bachche ke (ya sabke liye bheje gaye) alerts dikhte hain
+  root.__ssParentSees = function (a, user, students, schoolId) {
+    if (!a || !user) return false;
+    if (a.schoolId && schoolId && String(a.schoolId) !== String(schoolId)) return false;
+    var norm = function (v) { return String(v == null ? '' : v).trim().toLowerCase(); };
+    var sid = String(user.studentId || user.linkedStudentId || '');
+    var sname = norm(user.studentName || user.childName);
+    var list = (students || []).filter(function (x) { return !x.schoolId || !schoolId || String(x.schoolId) === String(schoolId); });
+    var child = list.find(function (x) { return sid && String(x.id) === sid; }) || list.find(function (x) { return sname && norm(x.name) === sname; });
+    if (child) { sid = String(child.id); sname = norm(child.name); }
+    var roles = [].concat(a.target_roles || [], a.forRoles || []);
+    if (roles.length && roles.indexOf('parent') === -1) return false;
+    if (a.forRole && a.forRole !== 'parent') return false;
+    if (a.forTeacher === true || a.forEmployee === true || a.isClassSummary === true) return false;
+    if (['tc_requested', 'fee_overdue_summary', 'fee_class_summary', 'visitor'].indexOf(a.type) !== -1) return false;
+    if ((a.type === 'bus_stop_reached' || a.type === 'bus_one_stop_away') && !a.forParent) return false;
+    if (a.isAll || a.studentId === 'ALL') return true;
+    var aid = a.forStudentId || a.studentId;
+    if (aid) return String(aid) === sid || norm(aid) === sname;
+    var aname = a.forStudentName || a.studentName;
+    if (aname) return !!sname && norm(aname) === sname && (!a.studentClass || !child || !child.class || a.studentClass === child.class);
+    if (a.forUserId) return String(a.forUserId) === String(user.id);
+    if (a.targetStudentNames && a.targetStudentNames.length) return a.targetStudentNames.some(function (n) { return norm(n) === sname; });
+    var cls = a.targetClass || a.forClass || a.class;
+    if (cls) return !!child && child.class === cls;
+    return roles.indexOf('parent') !== -1 || a.forRole === 'parent';
   };
   function secondaryAuth() {
     var app; try { app = fb().app('ssSecondary'); } catch (e) { app = fb().initializeApp(fb().app().options, 'ssSecondary'); }
@@ -6389,9 +6516,7 @@ function App() {
       if (busStopAlertSeenRef.current.has(akey)) return;
       var isForMe = false;
       if (role === "parent") {
-        if (a.forParent === true) {
-          if (a.forStudentId && loggedInUser.linkedStudentId) isForMe = String(a.forStudentId) === String(loggedInUser.linkedStudentId);else if (a.forStudentName && loggedInUser.studentName) isForMe = a.forStudentName === loggedInUser.studentName;else isForMe = true;
-        }
+        isForMe = a.forParent === true && window.__ssParentSees(a, loggedInUser, students, mySchoolIdForBuzz);
       } else if (a.forEmployee === true && a.forEmployeeId) {
         isForMe = String(a.forEmployeeId) === String(loggedInUser.id);
       }
@@ -13946,43 +14071,7 @@ function TopBar({
     if (!a.schoolId || sameId(a.schoolId, (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.id) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId))) {} else return false;
     if (role === "superadmin") return PAYMENT_ALERT_TYPES.includes(a.type);
     if (role === "parent") {
-      var _pSid2 = loggedInUser && loggedInUser.studentId;
-      var _pSn2 = loggedInUser && (loggedInUser.studentName || loggedInUser.childName) || "";
-      var _pSnL2 = _pSn2.trim().toLowerCase();
-      var _pSch2 = currentSchool && currentSchool.id;
-      var _mc2 = null;
-      if (_pSid2 && _pSn2) {
-        _mc2 = (students || []).find(function (s) {
-          return String(s.id) === String(_pSid2) && s.name === _pSn2 && (!s.schoolId || sameId(s.schoolId, _pSch2));
-        });
-      }
-      if (!_mc2 && _pSnL2) {
-        _mc2 = (students || []).find(function (s) {
-          return s.name === _pSn2 && (!s.schoolId || sameId(s.schoolId, _pSch2));
-        });
-      }
-      if (!_mc2 && _pSnL2) {
-        _mc2 = (students || []).find(function (s) {
-          return (s.name || '').trim().toLowerCase() === _pSnL2 && (!s.schoolId || sameId(s.schoolId, _pSch2));
-        });
-      }
-      if (!_mc2 && _pSid2) {
-        _mc2 = (students || []).find(function (s) {
-          return String(s.id) === String(_pSid2);
-        });
-      }
-      var _mcName2 = _mc2 && _mc2.name || _pSn2;
-      var _mcId2 = _mc2 && String(_mc2.id) || (_pSid2 ? String(_pSid2) : "");
-      var _isMine2 = function (al) {
-        if (_mcId2 && al.forStudentId) return String(al.forStudentId) === _mcId2;
-        if (_mcId2 && al.studentId) return String(al.studentId) === _mcId2;
-        if (_mcName2 && al.forStudentName) return al.forStudentName === _mcName2;
-        if (_mcName2 && al.studentName) return al.studentName === _mcName2;
-        return false;
-      };
-      if (a.type === "PANIC" || a.isPanic) return a.isAll || _isMine2(a);
-      if (["bus_board", "school_exit", "bus_stop_reached", "bus_one_stop_away"].includes(a.type)) return _isMine2(a);
-      return _isMine2(a);
+      return window.__ssParentSees(a, loggedInUser, students, (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.id) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId));
     }
     if (role === "teacher") {
       var tName = (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.name) || "";
@@ -17685,17 +17774,7 @@ function Dashboard({
       var _mcNm3 = myChild && myChild.name || myChildName;
       const myAlerts = alerts.filter(function (a) {
         if (a.read) return false;
-        if (a.type === "PANIC" || a.isPanic) {
-          if (a.isAll) return true;
-          if (_mcId3 && a.forStudentId) return String(a.forStudentId) === _mcId3;
-          if (_mcId3 && a.studentId) return String(a.studentId) === _mcId3;
-          if (_mcNm3 && a.forStudentName) return a.forStudentName === _mcNm3;
-          if (_mcNm3 && a.studentName) return a.studentName === _mcNm3;
-          return false;
-        }
-        if (_mcNm3 && a.studentName) return a.studentName === _mcNm3;
-        if (_mcId3 && a.studentId) return String(a.studentId) === _mcId3;
-        return false;
+        return window.__ssParentSees(a, loggedInUser, students, mySchoolId);
       });
       return [{
         label: l("attendance"),
@@ -18906,6 +18985,7 @@ function Dashboard({
     }
     const DRIVER_ALERT_TYPES = ["bus_board", "school_exit", "route_change", "pickup_change", "drop_change", "bus_breakdown", "student_absent_bus", "PANIC", "speed_alert", "late_alert"];
     const isAlertForRole = (a, userRole, user) => {
+      if (userRole === "parent") return window.__ssParentSees(a, user, ctx && ctx.students, mySchoolId);
       if (window.__SS_ALERT_DEBUG) {}
       if (a.type === "bus_board" || a.type === "school_exit") {
         if (userRole !== "parent") return false;
@@ -19270,15 +19350,15 @@ function StudentsSection({
               role: "parent",
               name: parentDisplayName,
               username: `parent_${data.name.toLowerCase().replace(/[^a-z0-9]/g, "_")}`,
-              password: existingParent.password,
-              // same password
+              password: existingParent.password || window.__ssSimplePw(),
+              // purana password saved nahi hota
               phone: existingParent.phone,
               // same phone
               studentId: newId,
               studentName: data.name,
               active: true
             };
-            toast(`👫 Sibling add ho gaya! Same login se dono bachche dikhenge.`, "success");
+            toast(`👫 Sibling add ho gaya! Naye login details popup mein dekhein.`, "success");
             return [...prev, siblingAcc];
           } else {
             const newParentAcc = {
@@ -37290,61 +37370,7 @@ function SafetySection({
     if (a.type === "timetable_period_added" && a.expiresAt && Date.now() > a.expiresAt) return false;
     if (role === "driver") return DRIVER_ALERT_TYPES.includes(a.type) && a.type !== "bus_board" && a.type !== "school_exit";
     if (role === "parent") {
-      // Find this parent's child safely
-      var _pSid = loggedInUser && loggedInUser.studentId;
-      var _pSn = loggedInUser && (loggedInUser.studentName || loggedInUser.childName) || "";
-      var _pSnL = _pSn.trim().toLowerCase();
-      var _pSch = currentSchool && currentSchool.id;
-      var _myChild = null;
-      if (_pSid && _pSn) {
-        _myChild = (students || []).find(function (s) {
-          return String(s.id) === String(_pSid) && s.name === _pSn && (!s.schoolId || sameId(s.schoolId, _pSch));
-        });
-      }
-      if (!_myChild && _pSnL) {
-        _myChild = (students || []).find(function (s) {
-          return s.name === _pSn && (!s.schoolId || sameId(s.schoolId, _pSch));
-        });
-      }
-      if (!_myChild && _pSnL) {
-        _myChild = (students || []).find(function (s) {
-          return (s.name || '').trim().toLowerCase() === _pSnL && (!s.schoolId || sameId(s.schoolId, _pSch));
-        });
-      }
-      if (!_myChild && _pSid) {
-        _myChild = (students || []).find(function (s) {
-          return String(s.id) === String(_pSid);
-        });
-      }
-      var _myChildName = _myChild && _myChild.name || _pSn;
-      var _myChildId = _myChild && String(_myChild.id) || (_pSid ? String(_pSid) : "");
-      // Helper: does this alert belong to MY child?
-      var _isMyChild = function (al) {
-        if (_myChildId && al.forStudentId) return String(al.forStudentId) === _myChildId;
-        if (_myChildId && al.studentId) return String(al.studentId) === _myChildId;
-        if (_myChildName && al.forStudentName) return al.forStudentName === _myChildName;
-        if (_myChildName && al.studentName) return al.studentName === _myChildName;
-        if (_myChildName && al.targetStudentNames && al.targetStudentNames.indexOf(_myChildName) >= 0) return true;
-        if (al.targetClass && _myChild && _myChild.class === al.targetClass) return true;
-        return false;
-      };
-      // PANIC - only show if it's for MY child or isAll (mass panic)
-      if (a.type === "PANIC" || a.isPanic) {
-        if (a.isAll) return true;
-        return _isMyChild(a);
-      }
-      if (a.type === "bus_board" || a.type === "school_exit") {
-        if (a.forStudentId) return String(a.forStudentId) === _myChildId;
-        if (a.forStudentName) return a.forStudentName === _myChildName;
-        return a.studentName === _myChildName;
-      }
-      if (a.type === "bus_stop_reached" || a.type === "bus_one_stop_away") {
-        if (!a.forParent) return false;
-        if (a.forStudentId) return String(a.forStudentId) === _myChildId;
-        return a.forStudentName === _myChildName;
-      }
-      // Generic alerts - only my child's
-      return _isMyChild(a);
+      return window.__ssParentSees(a, loggedInUser, students, currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.id);
     }
     if (role === "teacher") {
       var teacherClass = loggedInUser && (loggedInUser.assignedClass || loggedInUser.class) || null;
@@ -48561,6 +48587,9 @@ function TransferCertificateSection({
         forParent: true,
         schoolId: mySchoolId,
         studentName: tc.studentName,
+        ...(tc.studentId ? {
+          studentId: tc.studentId
+        } : {}),
         message: `✅ Transfer Certificate Ready: ${tc.studentName} ka TC (${tc.certNumber}) approve ho gaya. School se collect karein.`,
         certNumber: tc.certNumber,
         read: false,
@@ -52542,13 +52571,21 @@ function ParentProfileSection({
       fontSize: 11,
       color: T.textMuted
     }
-  }, "Password"), /*#__PURE__*/React.createElement("p", {
+  }, "Password"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => window.__ssChangePassword(),
     style: {
+      marginTop: 4,
+      background: T.accent,
+      color: "#000",
+      border: "none",
+      borderRadius: 8,
+      padding: "8px 14px",
       fontSize: 13,
       fontWeight: 700,
-      color: T.text
+      cursor: "pointer"
     }
-  }, loggedInUser && loggedInUser.password ? loggedInUser.password : "—"))), /*#__PURE__*/React.createElement("div", {
+  }, "Change Password"))), /*#__PURE__*/React.createElement("div", {
     style: {
       padding: "10px 0"
     }
@@ -52811,13 +52848,21 @@ function StaffProfileSection({
       fontSize: 11,
       color: T.textMuted
     }
-  }, "Password"), /*#__PURE__*/React.createElement("p", {
+  }, "Password"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => window.__ssChangePassword(),
     style: {
+      marginTop: 4,
+      background: T.accent,
+      color: "#000",
+      border: "none",
+      borderRadius: 8,
+      padding: "8px 14px",
       fontSize: 13,
       fontWeight: 700,
-      color: T.text
+      cursor: "pointer"
     }
-  }, loggedInUser && loggedInUser.password ? loggedInUser.password : "—"))), /*#__PURE__*/React.createElement("div", {
+  }, "Change Password"))), /*#__PURE__*/React.createElement("div", {
     style: {
       padding: "10px 0"
     }
@@ -62367,7 +62412,7 @@ function GroupFounderModal({
         fontSize: 11,
         color: T.textMuted
       }
-    }, "ID: " + a.username + " | Pass: " + a.password), /*#__PURE__*/React.createElement("p", {
+    }, "ID: " + a.username + " | Pass: " + (a.password || "Hidden")), /*#__PURE__*/React.createElement("p", {
       style: {
         fontSize: 11,
         color: T.accent,
@@ -62813,7 +62858,7 @@ function SchoolsSection({
       alert("Password is not saved. Tap 🔄 Reset first, then send on WhatsApp.");
       return;
     }
-    const msg = `🛡️ SchoolShield — Principal Login%0A%0A🏫 School: ${s.name}%0A👩‍💼 Principal: ${s.principalName || ""}%0A%0A👤 Login ID: ${s.principalUsername || "principal_" + (s.name || "school").toLowerCase().split(" ")[0]}%0A🔑 Password: ${isEm ? encodeURIComponent("Set your own password using the link sent to your email (Forgot Password)") : s.principalPassword || "principal123"}%0A%0A🔗 Login: https://schoolshield.pro%0A%0AYeh credentials sirf aapke liye hain. Kisi se share mat karein.`;
+    const msg = `🛡️ SchoolShield — Principal Login%0A%0A🏫 School: ${s.name}%0A👩‍💼 Principal: ${s.principalName || ""}%0A%0A👤 Login ID: ${s.principalUsername || "principal_" + (s.name || "school").toLowerCase().split(" ")[0]}%0A🔑 Password: ${isEm ? encodeURIComponent("Set your own password using the link sent to your email (Forgot Password)") : s.principalPassword || "Hidden (reset karwayein)"}%0A%0A🔗 Login: https://schoolshield.pro%0A%0AYeh credentials sirf aapke liye hain. Kisi se share mat karein.`;
     window.open(`https://wa.me/91${mobile}?text=${msg}`, "_blank");
   };
   const graceDaysForSchool = school => {
@@ -63131,7 +63176,7 @@ function SchoolsSection({
       small: true
     }, viewCreds === s.id + "_founder" ? "Hide" : "Show"), /*#__PURE__*/React.createElement(Btn, {
       onClick: () => {
-        const msg = `🏛️ SchoolShield — Founder Login%0A%0A🏫 School: ${s.name}%0A%0A👤 Login ID: ${s.founderUsername}%0A🔑 Password: ${s.founderPassword}%0A%0A🔗 Login: https://schoolshield.pro`;
+        const msg = `🏛️ SchoolShield — Founder Login%0A%0A🏫 School: ${s.name}%0A%0A👤 Login ID: ${s.founderUsername}%0A🔑 Password: ${s.founderPassword || "Hidden (reset karwayein)"}%0A%0A🔗 Login: https://schoolshield.pro`;
         window.open(`https://wa.me/91${s.founderMobile}?text=${msg}`, "_blank");
       },
       color: T.green,
@@ -63177,7 +63222,7 @@ function SchoolsSection({
         color: "#8B5CF6",
         fontSize: 13
       }
-    }, String(s.founderUsername || "").indexOf("@") > 0 ? "🔒 Set by founder" : s.founderPassword)))), /*#__PURE__*/React.createElement("div", {
+    }, String(s.founderUsername || "").indexOf("@") > 0 ? "🔒 Set by founder" : s.founderPassword || "Hidden")))), /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
         gap: 8,
@@ -77783,6 +77828,10 @@ function AccountsSection({
     } : a));
   };
   const whatsappShare = acc => {
+    if (!acc.password) {
+      toast("Password hidden hai. Pehle password reset karein.", "info");
+      return;
+    }
     const roleLabel = acc.role.replace("_", " ").replace(/\b\w/g, c => c.toUpperCase());
     const msg = `🛡️ SchoolShield Login Credentials%0AName: ${acc.name}%0ARole: ${roleLabel}%0AUsername: ${acc.username}%0APassword: ${acc.password}%0ALogin at: https://schoolshield.pro`;
     window.open(`https://wa.me/${acc.phone}?text=${msg}`, "_blank");
@@ -78856,7 +78905,7 @@ function AccountsSection({
         fontSize: 12,
         color: T.textMuted
       }
-    }, "👤 ", acc.username, " \xA0|\xA0 🔑 ", acc.password, " \xA0|\xA0 📞 ", acc.phone), acc.assignedClass && /*#__PURE__*/React.createElement("p", {
+    }, "👤 ", acc.username, " \xA0|\xA0 🔑 ", acc.password || "Hidden (reset karein)", " \xA0|\xA0 📞 ", acc.phone), acc.assignedClass && /*#__PURE__*/React.createElement("p", {
       style: {
         fontSize: 11,
         color: T.textSub,
