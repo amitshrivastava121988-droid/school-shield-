@@ -24541,7 +24541,7 @@ function LeavesSection({
   }, [schoolLeaves, role, myStudentName, myAssignedClass, myAssignedClasses, loggedInUser]);
   const thisYear = new Date().getFullYear().toString();
   function usedLeaves(applicantName, type) {
-    return schoolLeaves.filter(lv => lv.applicantName === applicantName && lv.leaveType === type && lv.status === "approved" && (lv.fromDate || "").startsWith(thisYear)).reduce((sum, lv) => {
+    return schoolLeaves.filter(lv => (lv.applicantName || lv.studentName) === applicantName && lv.leaveType === type && lv.status === "approved" && (lv.fromDate || "").startsWith(thisYear)).reduce((sum, lv) => {
       const from = new Date(lv.fromDate),
         to = new Date(lv.toDate);
       const days = isNaN(from) || isNaN(to) ? 1 : Math.max(1, Math.round((to - from) / (1000 * 60 * 60 * 24)) + 1);
@@ -24631,7 +24631,7 @@ function LeavesSection({
   const calCells = [];
   for (var _ci = 0; _ci < calStartDow; _ci++) calCells.push(null);
   for (var _cd = 1; _cd <= calDaysInMonth; _cd++) calCells.push(_cd);
-  const myApplicantName = (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.name) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.displayName) || "";
+  const myApplicantName = role === "parent" || role === "student" ? (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.studentName) || "" : (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.name) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.displayName) || "";
   const myBalance = LEAVE_TYPES.filter(function (t) {
     return ["CL", "PL", "SL"].includes(t.key);
   }).map(function (t) {
@@ -25089,7 +25089,7 @@ function LeavesSection({
       color: T.accent,
       label: lv.leaveType || "Leave"
     };
-    const used = lv.applicantName ? usedLeaves(lv.applicantName, lv.leaveType) : 0;
+    const used = usedLeaves(lv.applicantName || lv.studentName, lv.leaveType);
     const quota = policy[lv.leaveType] || null;
     const from = new Date(lv.fromDate),
       to = new Date(lv.toDate);
@@ -25167,7 +25167,7 @@ function LeavesSection({
         color: used > quota ? T.red : T.textMuted,
         marginTop: 4
       }
-    }, lv.leaveType, " used this year: ", used, "/", quota, " days ", used > quota ? "⚠️ Quota exceeded" : ""), lv.dateChangeRequest && lv.dateChangeRequest.status === "pending" && /*#__PURE__*/React.createElement("div", {
+    }, lv.leaveType, " used this year: ", used, "/", quota, " days • Baaki: ", Math.max(0, quota - used), " ", used > quota ? "⚠️ Quota exceeded" : ""), lv.dateChangeRequest && lv.dateChangeRequest.status === "pending" && /*#__PURE__*/React.createElement("div", {
       style: {
         marginTop: 8,
         background: `${T.yellow}10`,
@@ -100976,6 +100976,13 @@ function ParentFeedbackSection({
     outline: "none",
     fontFamily: "Outfit,sans-serif"
   };
+  const pollCardImpl = React.useRef(null);
+  pollCardImpl.current = PollCard;
+  const StablePollCard = React.useMemo(function () {
+    return function (p) {
+      return pollCardImpl.current(p);
+    };
+  }, []);
   function PollCard(props) {
     var poll = props.poll;
     var _cmtShowState = useState(false);
@@ -101432,7 +101439,7 @@ function ParentFeedbackSection({
         letterSpacing: 1
       }
     }, "🟢 Active Polls"), activePolls.map(function (p) {
-      return /*#__PURE__*/React.createElement(PollCard, {
+      return /*#__PURE__*/React.createElement(StablePollCard, {
         key: p.id,
         poll: p
       });
@@ -101450,7 +101457,7 @@ function ParentFeedbackSection({
         letterSpacing: 1
       }
     }, "🔴 Closed Polls"), closedPolls.map(function (p) {
-      return /*#__PURE__*/React.createElement(PollCard, {
+      return /*#__PURE__*/React.createElement(StablePollCard, {
         key: p.id,
         poll: p
       });
@@ -101959,7 +101966,7 @@ function ParentFeedbackSection({
       setActiveTab("sentiment");
     },
     style: tabBtn(activeTab === "sentiment")
-  }, "🧠 Score")), activeTab === "polls" && /*#__PURE__*/React.createElement(PollsTab, null), activeTab === "feedback" && /*#__PURE__*/React.createElement(FeedbackTab, null), activeTab === "rating" && /*#__PURE__*/React.createElement(SchoolRatingTab, {
+  }, "🧠 Score")), activeTab === "polls" && PollsTab(), activeTab === "feedback" && FeedbackTab(), activeTab === "rating" && /*#__PURE__*/React.createElement(SchoolRatingTab, {
     schoolRatings: schoolRatings,
     setSchoolRatings: setSchoolRatings,
     mySchoolId: mySchoolId,
