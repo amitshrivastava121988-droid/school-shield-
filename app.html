@@ -19445,6 +19445,7 @@ function StudentsSection({
   };
   const openAdd = () => setModal(/*#__PURE__*/React.createElement(StudentForm, {
     l: l,
+    defaultClass: selectedClass,
     onSave: addStudent,
     onClose: () => setModal(null),
     houseNames: houseNames,
@@ -21224,7 +21225,8 @@ function StudentForm({
   currentSchool,
   loggedInUser,
   classNames,
-  isCollegeMode
+  isCollegeMode,
+  defaultClass
 }) {
   const CLASSES = classNames || DEFAULT_CLASSES;
   const getNextRollNo = cls => {
@@ -21267,7 +21269,7 @@ function StudentForm({
   const [d, setD] = useState(() => {
     const base = {
       name: "",
-      class: classNames && classNames.length > 0 ? classNames[0] : "Class 1",
+      class: defaultClass || (classNames && classNames.length > 0 ? classNames[0] : "Class 1"),
       rollNo: "",
       dob: "",
       gender: "Male",
