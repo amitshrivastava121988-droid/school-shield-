@@ -283,6 +283,58 @@ document.head.appendChild(earlyHideStyle);
     });
   };
 
+  // ---------- pickups: har student ka alag doc (S_<sid>__pickups@<studentId>) ----------
+  function isPickPath(p) { return p && !p.container && p.kind === 'S' && p.k === 'pickups' && (!p.rest || !p.rest.length); }
+  function lowUser() { var pf = root.__ssMyProf; return !!pf && (pf.role === 'parent' || pf.role === 'student'); }
+  function myStu() { var pf = root.__ssMyProf; return pf && pf.studentId != null ? String(pf.studentId) : ''; }
+  function mergePickups(qs) {
+    var legacy = [], split = [], byId = {}, order = [], docs = {}, old = false;
+    qs.forEach(function (d) {
+      var x = d.data(), l = accList(parseV(d));
+      if (x.k === 'pickups') { legacy = legacy.concat(l); if (l.some(function (e) { return e.studentId != null && e.studentId !== ''; })) old = true; }
+      else { docs[x.id] = l; split = split.concat(l); }
+    });
+    legacy.concat(split).forEach(function (e) { var id = String(e.id); if (!(id in byId)) order.push(id); byId[id] = e; });
+    return { list: order.map(function (id) { return byId[id]; }), docs: docs, legacy: legacy, old: old };
+  }
+  DB.prototype._pickDoc = function (sid, stu) { return this.col.doc(docIdOf({ kind: 'S', sid: sid, k: 'pickups' }) + '@' + enc(stu || 'none')); };
+  DB.prototype._pickQuery = function (sid) { return this.col.where('sid', '==', sid).where('k', 'in', ['pickups', 'pickups_s']); };
+  DB.prototype._pickValue = function (qs, sid) {
+    var self = this, m = mergePickups(qs);
+    if (m.old && !self._pickMig) { // purani ek list ko student-wise baant do
+      self._pickMig = 1;
+      setTimeout(function () { self._savePickups(sid, function (cur) { return cur; }).catch(function (e) { console.warn('pickup split failed', e); }).then(function () { self._pickMig = 0; }); }, 0);
+    }
+    return m.list.length ? JSON.stringify(m.list) : null;
+  };
+  DB.prototype._savePickups = function (sid, mutate) {
+    var self = this;
+    var pack = function (k, stu, list) { return { k: k, id: stu, sid: sid, v: JSON.stringify(JSON.stringify(list)), t: self.fb.firestore.FieldValue.serverTimestamp() }; };
+    if (lowUser()) { // parent sirf apne bachche ka doc likhta hai
+      var stu = myStu();
+      if (!stu) return Promise.reject(new Error('parent profile has no studentId'));
+      var ref = self._pickDoc(sid, stu);
+      return self.fs.runTransaction(function (tx) {
+        return tx.get(ref).then(function (s) {
+          var next = accList(mutate(s.exists ? parseV(s) : null)).filter(function (e) { return String(e.studentId) === stu; });
+          tx.set(ref, pack('pickups_s', stu, next));
+        });
+      });
+    }
+    return self._pickQuery(sid).get().then(function (qs) {
+      var m = mergePickups(qs), next = accList(mutate(JSON.stringify(m.list))), groups = {}, rest = [];
+      next.forEach(function (e) { if (e.studentId == null || e.studentId === '') rest.push(e); else (groups[String(e.studentId)] = groups[String(e.studentId)] || []).push(e); });
+      Object.keys(m.docs).forEach(function (k) { if (!groups[k]) groups[k] = []; });
+      var writes = Object.keys(groups).filter(function (k) { return JSON.stringify(groups[k]) !== JSON.stringify(m.docs[k]); })
+        .map(function (k) { return { ref: self._pickDoc(sid, k), data: pack('pickups_s', k, groups[k]) }; });
+      if (JSON.stringify(rest) !== JSON.stringify(m.legacy)) writes.push({ ref: self.col.doc(docIdOf({ kind: 'S', sid: sid, k: 'pickups' })), data: pack('pickups', '', rest) });
+      var chunks = []; for (var i = 0; i < writes.length; i += 400) chunks.push(writes.slice(i, i + 400));
+      return chunks.reduce(function (pr, ch) {
+        return pr.then(function () { var b = self.fs.batch(); ch.forEach(function (w) { b.set(w.ref, w.data); }); return b.commit(); });
+      }, Promise.resolve());
+    });
+  };
+
   // ---------- DB ----------
   function DB(firebase) {
     this.fb = firebase;
@@ -366,6 +418,10 @@ document.head.appendChild(earlyHideStyle);
     var self = this;
     return self._ready.then(function () {
       if (p.container) return self._containerQuery(p.container).get().then(function (qs) { return self._assemble(p.container, qs); });
+      if (isPickPath(p)) {
+        if (lowUser()) return self._pickDoc(p.sid, myStu()).get().then(function (s) { return s.exists ? parseV(s) : null; });
+        return self._pickQuery(p.sid).get().then(function (qs) { return self._pickValue(qs, p.sid); });
+      }
       if (isAccountsPath(p)) {
         if (self._isSuper()) return self.col.where('k', '==', 'userAccounts').get().then(function (qs) { return self._accountsValue(qs); });
         return self._accountsDoc().get().then(function (s) { return s.exists ? parseV(s) : null; });
@@ -376,6 +432,7 @@ document.head.appendChild(earlyHideStyle);
   DB.prototype._txn = function (p, mutate) {
     var self = this, docRef = self.col.doc(docIdOf(p));
     return self._ready.then(function () {
+      if (isPickPath(p)) return self._savePickups(p.sid, mutate);
       if (isAccountsPath(p)) {
         if (self._isSuper()) return self._saveAllAccounts(mutate);
         var mine = self._mySid();
@@ -534,11 +591,13 @@ document.head.appendChild(earlyHideStyle);
       db._ready.then(function () {
         if (entry.dead) return;
         var allAcc = isAccountsPath(p) && db._isSuper();
-        var target = p.container ? db._containerQuery(p.container) : allAcc ? db.col.where('k', '==', 'userAccounts') : isAccountsPath(p) ? db._accountsDoc() : db.col.doc(docIdOf(p));
+        var allPick = isPickPath(p) && !lowUser();
+        var target = isPickPath(p) ? (allPick ? db._pickQuery(p.sid) : db._pickDoc(p.sid, myStu())) : p.container ? db._containerQuery(p.container) : allAcc ? db.col.where('k', '==', 'userAccounts') : isAccountsPath(p) ? db._accountsDoc() : db.col.doc(docIdOf(p));
         entry.unsub = target.onSnapshot(function (s) {
           var val;
           if (p.container) val = db._assemble(p.container, s);
           else if (allAcc) val = db._accountsValue(s);
+          else if (allPick) val = db._pickValue(s, p.sid);
           else val = s.exists ? getIn(parseV(s), p.rest) : null;
           if (isSchoolListPath(p)) { db._withCreds(p, val).then(deliver, function () { deliver(val); }); } else deliver(val);
         }, fail);
