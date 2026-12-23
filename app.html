@@ -1518,7 +1518,60 @@ if(t%10===0&&mi<msgs.length){el.innerHTML=msgs[mi]+'<br><span style="font-size:1
 if(t>90){clearInterval(iv);el.innerHTML='Please reload — or check your internet connection<br><button onclick="location.reload()" style="margin-top:8px;padding:8px 20px;background:#4F8EF7;border:none;border-radius:8px;color:#fff;font-size:13px;cursor:pointer">🔄 Reload</button>';}
 },5000);
 </script>
-<script>const {
+<script>// ---- 3D clay module icons (files in /icons) ----
+const MODULE_ICON_ALIAS = {
+  professors: "teachers",
+  institutionprofile: "schoolpage",
+  attendance: "unifiedcalendar",
+  busroute: "transport",
+  transport_tracking: "transport",
+  live_camera: "webcam",
+  online_class: "onlineclasses",
+  reached_home: "reachedhome",
+  allpickup: "pickup",
+  authorized_pickup: "pickup",
+  trip_management: "tripmanagement",
+  mapview: "tripmanagement",
+  parentlibrary: "library",
+  staffprofile: "parentprofile",
+  examSyllabus: "exams",
+  chat: "activities",
+  medicals: "healthcheckin",
+  revenue: "expenses",
+  platformfinances: "expenses"
+};
+const MODULE_ICON_KEYS = new Set("accounts activities admissionenquiry alertsnotices alumni analytics backup canteen changepassword classmates classsettings dashboard datamanager disciplinereport discounts employees exams expenses feedback fees gallery healthcheckin healthgrowth homework hostelmanagement inventory leaves letterscerts library meetingmanager onlineclasses parentprofile pickup progress reachedhome results schoolpage schools sports staffdirectory staffpanic students supportsettings syllabus teachers timetable transport tripmanagement unifiedcalendar vacancies visitfollowups visitors webcam".split(" "));
+function ModuleIcon({
+  k,
+  size,
+  fallback
+}) {
+  const [failed, setFailed] = React.useState(null);
+  const file = MODULE_ICON_ALIAS[k] || k;
+  if (!MODULE_ICON_KEYS.has(file) || failed === file) return /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: Math.round(size * 0.65)
+    }
+  }, fallback);
+  return /*#__PURE__*/React.createElement("img", {
+    src: "icons/" + file + ".svg",
+    alt: "",
+    width: size,
+    height: size,
+    draggable: false,
+    onError: function () {
+      setFailed(file);
+    },
+    style: {
+      display: "block",
+      width: size,
+      height: size,
+      flexShrink: 0,
+      pointerEvents: "none"
+    }
+  });
+}
+const {
   useState,
   useEffect,
   useRef
@@ -10270,18 +10323,11 @@ function CollegePortal({
         opacity: touchStartTile === idx || dragging === idx ? 0.4 : 1,
         outline: dragOver === idx ? "2px solid " + t.color : "none"
       }
-    }, /*#__PURE__*/React.createElement("div", {
-      style: {
-        width: 48,
-        height: 48,
-        borderRadius: 14,
-        background: t.color + "22",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: 24
-      }
-    }, t.icon), /*#__PURE__*/React.createElement("span", {
+    }, /*#__PURE__*/React.createElement(ModuleIcon, {
+      k: t.key,
+      size: 60,
+      fallback: t.icon
+    }), /*#__PURE__*/React.createElement("span", {
       style: {
         fontSize: 11,
         fontWeight: 700,
@@ -10325,7 +10371,11 @@ function CollegePortal({
       alignItems: "center",
       gap: 6
     }
-  }, "← ", cpl(ctx, "menu"), " ", activeTile ? "• " + activeTile.icon + " " + activeTile.label : "")), /*#__PURE__*/React.createElement("div", {
+  }, "← ", cpl(ctx, "menu"), " ", activeTile ? /*#__PURE__*/React.createElement(React.Fragment, null, "• ", /*#__PURE__*/React.createElement(ModuleIcon, {
+    k: activeTile.key,
+    size: 24,
+    fallback: activeTile.icon
+  }), " ", activeTile.label) : null)), /*#__PURE__*/React.createElement("div", {
     style: {
       flex: 1,
       overflowY: "auto",
@@ -10371,18 +10421,11 @@ function CollegePortal({
       border: "1.5px solid " + ghostTile.item.color + "60",
       background: T.card
     }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      width: 48,
-      height: 48,
-      borderRadius: 14,
-      background: ghostTile.item.color + "22",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      fontSize: 24
-    }
-  }, ghostTile.item.icon), /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement(ModuleIcon, {
+    k: ghostTile.item.key,
+    size: 60,
+    fallback: ghostTile.item.icon
+  }), /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: 11,
       fontWeight: 700,
@@ -13622,20 +13665,15 @@ function NavGrid({
       }
     }, classChatUnreadCount > 99 ? "99+" : classChatUnreadCount), /*#__PURE__*/React.createElement("div", {
       style: {
-        width: iconSizePx + 16,
-        height: iconSizePx + 16,
-        borderRadius: 14,
-        background: color + "22",
-        border: "1.5px solid " + color + "50",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: iconSizePx,
         flexShrink: 0,
         transition: "transform 0.15s",
         transform: isDragged ? "scale(0.88)" : "scale(1)"
       }
-    }, item.icon), /*#__PURE__*/React.createElement("span", {
+    }, /*#__PURE__*/React.createElement(ModuleIcon, {
+      k: item.key,
+      size: iconSizePx + 24,
+      fallback: item.icon
+    })), /*#__PURE__*/React.createElement("span", {
       style: {
         fontSize: 11,
         fontWeight: isActive ? 700 : 500,
@@ -13688,11 +13726,11 @@ function NavGrid({
         transform: "scale(1.15) rotate(3deg)",
         transition: "none"
       }
-    }, /*#__PURE__*/React.createElement("span", {
-      style: {
-        fontSize: 28
-      }
-    }, ghost.item.icon), /*#__PURE__*/React.createElement("span", {
+    }, /*#__PURE__*/React.createElement(ModuleIcon, {
+      k: ghost.item.key,
+      size: 46,
+      fallback: ghost.item.icon
+    }), /*#__PURE__*/React.createElement("span", {
       style: {
         fontSize: 10,
         color: T.text,
@@ -14034,11 +14072,11 @@ function Sidebar({
         background: T.accent,
         borderRadius: "0 0 3px 3px"
       }
+    }), /*#__PURE__*/React.createElement(ModuleIcon, {
+      k: item.key,
+      size: 32,
+      fallback: item.icon
     }), /*#__PURE__*/React.createElement("span", {
-      style: {
-        fontSize: 22
-      }
-    }, item.icon), /*#__PURE__*/React.createElement("span", {
       style: {
         fontSize: 10,
         fontWeight: isActive ? 700 : 400
