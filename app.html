@@ -298,16 +298,17 @@ document.head.appendChild(earlyHideStyle);
   };
 
   // ---------- pickups: har student ka alag doc (S_<sid>__pickups@<studentId>) ----------
-  var SPLIT = { pickups: 1, medicals: 1, leaves: 1 };
+  var SPLIT = { pickups: 1, medicals: 1, leaves: 1, fees: 1 };
   function isSplitPath(p) { return p && !p.container && p.kind === 'S' && SPLIT[p.k] === 1 && (!p.rest || !p.rest.length); }
   function lowUser() { var pf = root.__ssMyProf; return !!pf && (pf.role === 'parent' || pf.role === 'student'); }
   function myStu() { var pf = root.__ssMyProf; return pf && pf.studentId != null ? String(pf.studentId) : ''; }
   function isStudentLeave(e) { return (e.fromRole === 'parent' || e.fromRole === 'student') && !!e.studentName; }
+  function needsStuId(e, key) { return (e.studentId == null || e.studentId === '') && (key === 'fees' ? !!e.studentName : key === 'leaves' && isStudentLeave(e)); }
   function mergePickups(qs, key) {
     var legacy = [], split = [], byId = {}, order = [], docs = {}, old = false;
     qs.forEach(function (d) {
       var x = d.data(), l = accList(parseV(d));
-      if (x.k === key) { legacy = legacy.concat(l); if (l.some(function (e) { return (e.studentId != null && e.studentId !== '') || isStudentLeave(e); })) old = true; }
+      if (x.k === key) { legacy = legacy.concat(l); if (l.some(function (e) { return (e.studentId != null && e.studentId !== '') || needsStuId(e, key); })) old = true; }
       else { docs[x.id] = l; split = split.concat(l); }
     });
     legacy.concat(split).forEach(function (e) { var id = String(e.id); if (!(id in byId)) order.push(id); byId[id] = e; });
@@ -338,12 +339,14 @@ document.head.appendChild(earlyHideStyle);
         });
       });
     }
-    var names = key !== 'leaves' ? Promise.resolve([]) : self.col.doc(docIdOf({ kind: 'S', sid: sid, k: 'students' })).get().then(function (d) { return d.exists ? accList(parseV(d)) : []; }, function () { return []; });
+    var names = key !== 'leaves' && key !== 'fees' ? Promise.resolve([]) : self.col.doc(docIdOf({ kind: 'S', sid: sid, k: 'students' })).get().then(function (d) { return d.exists ? accList(parseV(d)) : []; }, function () { return []; });
     return Promise.all([self._pickQuery(key, sid).get(), names]).then(function (got) {
       var qs = got[0], students = got[1], m = mergePickups(qs, key), next = accList(mutate(JSON.stringify(m.list))), groups = {}, rest = [];
       next.forEach(function (e) {
-        if ((e.studentId == null || e.studentId === '') && isStudentLeave(e)) { // purani student leave mein ID jodo
+        if (needsStuId(e, key)) { // naam se student ID jodo (same naam ho to class se)
           var hit = students.filter(function (x) { return String(x.name || '').trim().toLowerCase() === String(e.studentName).trim().toLowerCase(); });
+          var cls = e.studentClass || e['class'];
+          if (hit.length > 1 && cls) hit = hit.filter(function (x) { return x['class'] === cls; });
           if (hit.length === 1) e.studentId = hit[0].id;
         }
         if (e.studentId == null || e.studentId === '') rest.push(e); else (groups[String(e.studentId)] = groups[String(e.studentId)] || []).push(e); });
