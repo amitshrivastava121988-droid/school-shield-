@@ -43805,6 +43805,553 @@ function SearchableDropdown({
     }
   }, "No match found — press Save to use as custom"));
 }
+/* ── Timetable auto engine (no AI, rule based) ── */
+const ttMin = function (t) {
+  var m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+  if (!m) return null;
+  var h = +m[1];
+  var ap = (m[3] || "").toUpperCase();
+  if (ap === "PM" && h !== 12) h += 12;
+  if (ap === "AM" && h === 12) h = 0;
+  return h * 60 + +m[2];
+};
+const tt24 = function (n) {
+  return String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+};
+const tt12 = function (n) {
+  var h = Math.floor(n / 60);
+  return (h % 12 || 12) + ":" + String(n % 60).padStart(2, "0") + " " + (h >= 12 ? "PM" : "AM");
+};
+const ttDur = function (n) {
+  var h = Math.floor(n / 60),
+    m = n % 60;
+  return (h ? h + " hr " : "") + (m ? m + " min" : h ? "" : "0 min");
+};
+const TT_DEFAULT_TIMING = {
+  start: "08:00",
+  end: "14:00",
+  recessStart: "11:00",
+  recessMin: 30,
+  periodMin: 45
+};
+function ttSlots(c) {
+  var s = ttMin(c.start),
+    e = ttMin(c.end),
+    rs = ttMin(c.recessStart),
+    rm = +c.recessMin || 0,
+    p = +c.periodMin || 0;
+  if (s === null || e === null || e <= s) return {
+    error: "School end time, start time ke baad hona chahiye"
+  };
+  if (rm > 0 && (rs === null || rs < s || rs + rm > e)) return {
+    error: "Recess school timing ke andar hona chahiye"
+  };
+  if (p < 10) return {
+    error: "Period kam se kam 10 minute ka rakhein"
+  };
+  var parts = rm > 0 ? [[s, rs], [rs + rm, e]] : [[s, e]];
+  var slots = [],
+    left = [];
+  parts.forEach(function (x) {
+    var t = x[0];
+    while (t + p <= x[1]) {
+      slots.push({
+        start: t,
+        end: t + p
+      });
+      t += p;
+    }
+    left.push(x[1] - t);
+  });
+  return {
+    slots: slots,
+    left: left,
+    total: e - s,
+    teaching: e - s - rm,
+    recess: rm > 0 ? {
+      start: rs,
+      end: rs + rm
+    } : null
+  };
+}
+const ttName = function (v) {
+  return String(v || "").split(" (")[0].trim().toLowerCase();
+};
+const ttCanon = function (v) {
+  var x = String(v || "").toLowerCase().replace(/[^a-z\u0900-\u097f]/g, "");
+  var map = {
+    math: "mathematics",
+    maths: "mathematics",
+    sst: "socialstudies",
+    socialscience: "socialstudies",
+    sscience: "socialstudies",
+    computerscience: "computer",
+    computers: "computer",
+    pe: "physicaleducation",
+    pt: "physicaleducation",
+    sports: "physicaleducation",
+    art: "drawing",
+    arts: "drawing",
+    environmentalstudies: "evs",
+    accounts: "accountancy"
+  };
+  return map[x] || x;
+};
+function ttTeacherSubjects(t) {
+  return String(t.subject || "").split(/,|\/|&|\+|;|\band\b/i).map(function (s) {
+    return s.trim();
+  }).filter(Boolean).map(function (s) {
+    return SUBJECTS.find(function (k) {
+      return ttCanon(k) === ttCanon(s);
+    }) || s;
+  });
+}
+function ttBusy(entries, day, start, end, skipClass) {
+  var busy = {};
+  entries.forEach(function (e) {
+    if (e.day !== day || e.class === skipClass) return;
+    (e.periods || []).forEach(function (p) {
+      var a = ttMin(p.startTime),
+        b = ttMin(p.endTime);
+      if (p.teacher && a !== null && b !== null && a < end && b > start) busy[ttName(p.teacher)] = e.class;
+    });
+  });
+  return busy;
+}
+/* teacher authorised: ticked classes, or all classes when nothing is ticked */
+function ttAllowed(t, cls, cfg) {
+  var list = (cfg.teacherClasses || {})[String(t.id)];
+  return !list || list.length === 0 || list.includes(cls);
+}
+function ttSuggest(o) {
+  var entries = o.entries,
+    cls = o.cls,
+    day = o.day,
+    cfg = o.cfg,
+    slots = o.slots,
+    picks = o.picks || {},
+    shift = o.shift || 0;
+  var teachers = (o.teachers || []).filter(function (t) {
+    return t && t.name;
+  });
+  var wanted = (cfg.classSubjects || {})[cls];
+  var existing = (entries.find(function (e) {
+    return e.class === cls && e.day === day;
+  }) || {}).periods || [];
+  var week = {},
+    usual = {},
+    today = {},
+    load = {},
+    weekLoad = {};
+  entries.forEach(function (e) {
+    (e.periods || []).forEach(function (p) {
+      var n = ttName(p.teacher);
+      if (n) {
+        weekLoad[n] = (weekLoad[n] || 0) + 1;
+        if (e.day === day) load[n] = (load[n] || 0) + 1;
+      }
+      if (e.class === cls) {
+        week[p.subject] = (week[p.subject] || 0) + 1;
+        if (n) usual[p.subject + "|" + n] = (usual[p.subject + "|" + n] || 0) + 1;
+        if (e.day === day) today[p.subject] = (today[p.subject] || 0) + 1;
+      }
+    });
+  });
+  var main = ["mathematics", "english", "hindi", "science", "socialstudies", "physics", "chemistry", "biology", "accountancy"];
+  var prev = null;
+  return slots.map(function (slot, idx) {
+    var filled = existing.find(function (p) {
+      var a = ttMin(p.startTime),
+        b = ttMin(p.endTime);
+      return a !== null && b !== null && a < slot.end && b > slot.start;
+    });
+    if (filled) {
+      prev = filled.subject;
+      return {
+        slot: slot,
+        filled: filled
+      };
+    }
+    var busy = ttBusy(entries, day, slot.start, slot.end, cls);
+    var options = [];
+    teachers.forEach(function (t) {
+      var n = ttName(t.name);
+      if (busy[n] || !ttAllowed(t, cls, cfg)) return;
+      ttTeacherSubjects(t).forEach(function (sub) {
+        if (wanted && wanted.length && !wanted.some(function (w) {
+          return ttCanon(w) === ttCanon(sub);
+        })) return;
+        var isMain = main.includes(ttCanon(sub));
+        var score = -(today[sub] || 0) * 100 - (week[sub] || 0) * 6 - (sub === prev ? 60 : 0) + (isMain ? idx < slots.length / 2 ? 14 : 7 : idx >= slots.length / 2 ? 10 : 0) + Math.min(usual[sub + "|" + n] || 0, 5) * 5 + (t.assignedClass === cls ? idx === 0 ? 40 : 8 : 0) - (load[n] || 0) * 4 - (weekLoad[n] || 0) * 0.5;
+        options.push({
+          key: sub + "|" + t.name,
+          subject: sub,
+          teacher: t.name,
+          score: score
+        });
+      });
+    });
+    options.sort(function (a, b) {
+      return b.score - a.score || a.key.localeCompare(b.key);
+    });
+    var k = slot.start;
+    var pick = picks[k] === "" ? null : options.find(function (x) {
+      return x.key === picks[k];
+    }) || (options.length ? options[picks[k] === undefined ? shift % Math.min(options.length, 3) : 0] : null);
+    if (pick) {
+      var n = ttName(pick.teacher);
+      today[pick.subject] = (today[pick.subject] || 0) + 1;
+      week[pick.subject] = (week[pick.subject] || 0) + 1;
+      load[n] = (load[n] || 0) + 1;
+      weekLoad[n] = (weekLoad[n] || 0) + 1;
+      prev = pick.subject;
+    }
+    return {
+      slot: slot,
+      options: options,
+      pick: pick
+    };
+  });
+}
+function TimetableSetup({
+  cfg,
+  onSave
+}) {
+  const [open, setOpen] = React.useState(!cfg.timing);
+  const [f, setF] = React.useState(cfg.timing || TT_DEFAULT_TIMING);
+  React.useEffect(function () {
+    if (cfg.timing) setF(cfg.timing);
+  }, [JSON.stringify(cfg.timing || null)]);
+  const r = ttSlots(f);
+  const inp = {
+    width: "100%",
+    background: T.surface,
+    border: "1px solid " + T.border,
+    borderRadius: 8,
+    padding: "9px 10px",
+    color: T.text,
+    fontSize: 13,
+    fontFamily: "Outfit,sans-serif",
+    boxSizing: "border-box"
+  };
+  const field = function (label, key, type) {
+    return /*#__PURE__*/React.createElement("label", {
+      style: {
+        fontSize: 11,
+        color: T.textMuted,
+        fontWeight: 600
+      }
+    }, label, /*#__PURE__*/React.createElement("input", {
+      type: type,
+      value: f[key],
+      onChange: function (e) {
+        var v = e.target.value;
+        setF(function (p) {
+          return Object.assign({}, p, {
+            [key]: v
+          });
+        });
+      },
+      style: inp
+    }));
+  };
+  const t = cfg.timing;
+  return /*#__PURE__*/React.createElement(Card, {
+    style: {
+      padding: 14,
+      marginBottom: 14
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    onClick: () => setOpen(o => !o),
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      cursor: "pointer",
+      gap: 8
+    }
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontWeight: 800,
+      fontSize: 14,
+      color: T.text
+    }
+  }, "🏫 School Timing"), /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 11,
+      color: T.textMuted
+    }
+  }, t && !ttSlots(t).error ? tt12(ttMin(t.start)) + " → " + tt12(ttMin(t.end)) + " • " + ttDur(ttSlots(t).total) + " • " + t.periodMin + " min period" : "Pehle school timing set karein")), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: T.textMuted
+    }
+  }, open ? "▲" : "▼")), open && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 10
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "grid",
+      gridTemplateColumns: "1fr 1fr",
+      gap: 8
+    }
+  }, field("School Start", "start", "time"), field("School End", "end", "time"), field("Recess Start", "recessStart", "time"), field("Recess (minutes)", "recessMin", "number"), field("Ek Period (minutes)", "periodMin", "number")), r.error ? /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 12,
+      color: T.red,
+      marginTop: 8
+    }
+  }, "⚠️ ", r.error) : /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 12,
+      color: T.accent,
+      marginTop: 8
+    }
+  }, "School hours: ", /*#__PURE__*/React.createElement("b", null, ttDur(r.total)), " • Padhai: ", /*#__PURE__*/React.createElement("b", null, ttDur(r.teaching)), " • ", /*#__PURE__*/React.createElement("b", null, r.slots.length, " periods"), r.left.some(x => x > 0) ? " • ⚠️ " + r.left.map(function (x, i) {
+    return x > 0 ? x + " min " + (r.recess ? i === 0 ? "recess se pehle" : "recess ke baad" : "") + " bachega" : "";
+  }).filter(Boolean).join(", ") : ""), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 8
+    }
+  }, /*#__PURE__*/React.createElement(Btn, {
+    onClick: () => {
+      if (!r.error) {
+        onSave(f);
+        setOpen(false);
+      }
+    },
+    color: T.accent,
+    disabled: !!r.error,
+    full: true
+  }, "Save Timing"))));
+}
+function TimetableAutoPanel({
+  cls,
+  day,
+  entries,
+  teachers,
+  cfg,
+  classes,
+  onCfg,
+  onAdd
+}) {
+  const [picks, setPicks] = React.useState({});
+  const [shift, setShift] = React.useState(0);
+  const [showRules, setShowRules] = React.useState(false);
+  const [ruleTeacher, setRuleTeacher] = React.useState("");
+  const r = ttSlots(cfg.timing || {});
+  if (!cfg.timing || r.error) return /*#__PURE__*/React.createElement(Card, {
+    style: {
+      padding: 14,
+      marginBottom: 14
+    }
+  }, /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 13,
+      color: T.textMuted
+    }
+  }, "Suggestion ke liye pehle upar School Timing save karein."));
+  const rows = ttSuggest({
+    entries,
+    teachers,
+    cls,
+    day,
+    cfg,
+    slots: r.slots,
+    picks,
+    shift
+  });
+  const ready = rows.filter(x => x.pick);
+  const list = (teachers || []).filter(t => t && t.name);
+  const subjects = Array.from(new Set(list.reduce((a, t) => a.concat(ttTeacherSubjects(t)), [])));
+  const classSubs = (cfg.classSubjects || {})[cls] || [];
+  const ticked = (cfg.teacherClasses || {})[ruleTeacher] || [];
+  const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat([v]);
+  const chip = (label, on, onClick) => /*#__PURE__*/React.createElement("button", {
+    key: label,
+    onClick: onClick,
+    style: {
+      padding: "6px 11px",
+      borderRadius: 18,
+      border: "1.5px solid " + (on ? T.accent : T.border),
+      background: on ? T.accent + "25" : "transparent",
+      color: on ? T.accent : T.textMuted,
+      fontWeight: on ? 700 : 500,
+      fontSize: 12,
+      cursor: "pointer",
+      fontFamily: "Outfit,sans-serif"
+    }
+  }, on ? "✓ " : "", label);
+  const sel = {
+    width: "100%",
+    background: T.surface,
+    border: "1px solid " + T.border,
+    borderRadius: 8,
+    padding: "8px",
+    color: T.text,
+    fontSize: 13,
+    fontFamily: "Outfit,sans-serif"
+  };
+  const row = (key, a, b) => /*#__PURE__*/React.createElement("div", {
+    key: key,
+    style: {
+      display: "flex",
+      gap: 10,
+      alignItems: "center"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 11,
+      color: T.textMuted,
+      width: 64,
+      flexShrink: 0
+    }
+  }, a), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1,
+      minWidth: 0
+    }
+  }, b));
+  const out = [];
+  rows.forEach(function (x) {
+    if (r.recess && x.slot.start >= r.recess.end && !out.some(e => e.key === "recess")) out.push(row("recess", tt12(r.recess.start), /*#__PURE__*/React.createElement("p", {
+      style: {
+        fontSize: 12,
+        color: T.textMuted
+      }
+    }, "🍱 Recess")));
+    out.push(row(x.slot.start, tt12(x.slot.start), x.filled ? /*#__PURE__*/React.createElement("p", {
+      style: {
+        fontSize: 12,
+        color: T.textSub
+      }
+    }, "✔ ", x.filled.subject, x.filled.teacher ? " • " + x.filled.teacher : "") : /*#__PURE__*/React.createElement("select", {
+      value: x.pick ? x.pick.key : "",
+      onChange: e => {
+        var v = e.target.value;
+        setPicks(p => Object.assign({}, p, {
+          [x.slot.start]: v
+        }));
+      },
+      style: sel
+    }, /*#__PURE__*/React.createElement("option", {
+      value: ""
+    }, x.options.length ? "— Khali chhodein —" : "Koi teacher free nahi"), x.options.map(o => /*#__PURE__*/React.createElement("option", {
+      key: o.key,
+      value: o.key
+    }, o.subject, " • ", o.teacher)))));
+  });
+  return /*#__PURE__*/React.createElement(Card, {
+    style: {
+      padding: 14,
+      marginBottom: 16
+    }
+  }, /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontWeight: 800,
+      fontSize: 14,
+      color: T.text,
+      marginBottom: 10
+    }
+  }, "✨ ", cls, " • ", day, " suggestion"), subjects.length === 0 && /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 12,
+      color: T.red,
+      marginBottom: 8
+    }
+  }, "⚠️ Teachers section me har teacher ka Subject bharein."), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "grid",
+      gap: 8
+    }
+  }, out), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement(Btn, {
+    onClick: () => {
+      onAdd(ready.map(x => ({
+        subject: x.pick.subject,
+        teacher: x.pick.teacher,
+        room: cls + " Room",
+        startTime: tt12(x.slot.start),
+        endTime: tt12(x.slot.end)
+      })));
+      setPicks({});
+      setShift(0);
+    },
+    color: T.accent,
+    disabled: ready.length === 0,
+    full: true
+  }, "✅ ", ready.length, " Period Add karein"), /*#__PURE__*/React.createElement(Btn, {
+    onClick: () => {
+      setPicks({});
+      setShift(s => s + 1);
+    },
+    color: T.accent,
+    outline: true
+  }, "🔄 Dusra")), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setShowRules(s => !s),
+    style: {
+      marginTop: 10,
+      background: "none",
+      border: "none",
+      color: T.accent,
+      fontSize: 12,
+      fontWeight: 700,
+      cursor: "pointer",
+      fontFamily: "Outfit,sans-serif",
+      padding: 0
+    }
+  }, "⚙️ Class subjects aur teacher permission ", showRules ? "▲" : "▼"), showRules && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 10
+    }
+  }, /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 12,
+      color: T.textMuted,
+      marginBottom: 6
+    }
+  }, cls, " ke subjects (kuch tick nahi = sabhi)"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexWrap: "wrap",
+      gap: 6
+    }
+  }, subjects.map(s => chip(s, classSubs.includes(s), () => onCfg({
+    classSubjects: Object.assign({}, cfg.classSubjects, {
+      [cls]: toggle(classSubs, s)
+    })
+  })))), /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 12,
+      color: T.textMuted,
+      margin: "12px 0 6px"
+    }
+  }, "Teacher kin classes me padha sakta hai (kuch tick nahi = sabhi)"), /*#__PURE__*/React.createElement("select", {
+    value: ruleTeacher,
+    onChange: e => setRuleTeacher(e.target.value),
+    style: sel
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "— Teacher chunein —"), list.map(t => /*#__PURE__*/React.createElement("option", {
+    key: t.id,
+    value: String(t.id)
+  }, t.name, t.subject ? " (" + t.subject + ")" : ""))), ruleTeacher && /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexWrap: "wrap",
+      gap: 6,
+      marginTop: 8
+    }
+  }, classes.map(c => chip(c, ticked.includes(c), () => onCfg({
+    teacherClasses: Object.assign({}, cfg.teacherClasses, {
+      [ruleTeacher]: toggle(ticked, c)
+    })
+  }))))));
+}
 function PeriodFormModal({
   period,
   onSave,
@@ -43843,8 +44390,8 @@ function PeriodFormModal({
   };
   const [teacher, setTeacher] = React.useState((period === null || period === void 0 ? void 0 : period.teacher) || "");
   const [room, setRoom] = React.useState((period === null || period === void 0 ? void 0 : period.room) || "");
-  const [startTime, setStartTime] = React.useState((period === null || period === void 0 ? void 0 : period.startTime) || "08:00");
-  const [endTime, setEndTime] = React.useState((period === null || period === void 0 ? void 0 : period.endTime) || "08:45");
+  const [startTime, setStartTime] = React.useState(ttMin(period === null || period === void 0 ? void 0 : period.startTime) !== null ? tt24(ttMin(period.startTime)) : "08:00");
+  const [endTime, setEndTime] = React.useState(ttMin(period === null || period === void 0 ? void 0 : period.endTime) !== null ? tt24(ttMin(period.endTime)) : "08:45");
   const subjectTeachers = React.useMemo(() => {
     if (!teachers || !sub) return teacherList || [];
     const matched = (teachers || []).filter(t => t.subject && t.subject.toLowerCase().includes(sub.toLowerCase())).map(t => t.name);
@@ -44053,6 +44600,67 @@ function TimetableSection({
     return t.schoolId && String(t.schoolId) === String(mySchoolId);
   });
   const CLASSES = classNames || DEFAULT_CLASSES;
+  const myTeachers = (teachers || []).filter(function (t) {
+    return t && (!t.schoolId || String(t.schoolId) === String(mySchoolId));
+  });
+  const cfgEntry = schoolTimetable.find(function (t) {
+    return t.class === "__config__";
+  });
+  const cfg = cfgEntry && cfgEntry.cfg || {};
+  const saveCfg = function (patch) {
+    setTimetable(function (p) {
+      var mine = function (t) {
+        return t.class === "__config__" && String(t.schoolId) === String(mySchoolId);
+      };
+      var old = (p || []).find(mine);
+      var next = {
+        id: old ? old.id : "ttcfg_" + mySchoolId,
+        schoolId: mySchoolId,
+        class: "__config__",
+        day: "__config__",
+        periods: [],
+        cfg: Object.assign({}, old && old.cfg, patch)
+      };
+      return old ? p.map(function (t) {
+        return mine(t) ? next : t;
+      }) : [...(p || []), next];
+    });
+  };
+  const [autoOn, setAutoOn] = useState(function () {
+    try {
+      return localStorage.getItem("ss_tt_auto") === "1";
+    } catch (e) {
+      return false;
+    }
+  });
+  const toggleAuto = function () {
+    setAutoOn(function (v) {
+      try {
+        localStorage.setItem("ss_tt_auto", v ? "0" : "1");
+      } catch (e) {}
+      return !v;
+    });
+  };
+  /* returns the other class where this teacher is already busy */
+  const clashClass = function (data, day, cls) {
+    var a = ttMin(data.startTime),
+      b = ttMin(data.endTime);
+    if (!data.teacher || a === null || b === null) return null;
+    return ttBusy(schoolTimetable, day, a, b, cls)[ttName(data.teacher)] || null;
+  };
+  const timing = cfg.timing && !ttSlots(cfg.timing).error ? ttSlots(cfg.timing) : null;
+  const nextSlot = function () {
+    if (!timing) return undefined;
+    var free = timing.slots.find(function (sl) {
+      return !periodsRef.current.some(function (p) {
+        return ttMin(p.startTime) < sl.end && ttMin(p.endTime) > sl.start;
+      });
+    });
+    return free ? {
+      startTime: tt12(free.start),
+      endTime: tt12(free.end)
+    } : undefined;
+  };
   var _ttmp = loggedInUser ? loggedInUser.vpPermissions || loggedInUser.staffPermissions || loggedInUser.receptionPermissions || loggedInUser.accountantPermissions || loggedInUser.coordinatorPermissions || loggedInUser.transportHeadPermissions || [] : [];
   const canEdit = ["principal", "founder", "vice_principal", "superadmin"].includes(role) || hasPermEdit(_ttmp, "timetable");
   const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -44174,12 +44782,18 @@ function TimetableSection({
     });
   };
   const openAdd = () => setModal(/*#__PURE__*/React.createElement(PeriodFormModal, {
+    period: nextSlot(),
     teacherList: teacherList,
     roomList: roomList,
     teachers: teachers,
     selClass: selClass,
     onClose: () => setModal(null),
     onSave: data => {
+      var busyIn = clashClass(data, selDay, selClass);
+      if (busyIn) {
+        toast(data.teacher + " is time " + busyIn + " me busy hain", "error");
+        return;
+      }
       savePeriods([...periodsRef.current, data]);
       notifyTeacherOfPeriod(data.teacher);
       setModal(null);
@@ -44194,6 +44808,11 @@ function TimetableSection({
     selClass: selClass,
     onClose: () => setModal(null),
     onSave: data => {
+      var busyIn = clashClass(data, selDay, selClass);
+      if (busyIn) {
+        toast(data.teacher + " is time " + busyIn + " me busy hain", "error");
+        return;
+      }
       savePeriods(periodsRef.current.map((p, j) => j === i ? data : p));
       notifyTeacherOfPeriod(data.teacher);
       setModal(null);
@@ -44220,11 +44839,18 @@ function TimetableSection({
     }
     var sid = loggedInUser && loggedInUser.schoolId ? loggedInUser.schoolId : mySchoolId;
     var newSchoolTimetable = schoolTimetable.slice();
+    var clashes = 0;
     copyTargets.forEach(function (targetDay) {
       var exists = newSchoolTimetable.findIndex(function (t) {
         return t.class === selClass && t.day === targetDay;
       });
       var copiedPeriods = periods.map(function (p) {
+        if (clashClass(p, targetDay, selClass)) {
+          clashes++;
+          return Object.assign({}, p, {
+            teacher: ""
+          });
+        }
         return Object.assign({}, p);
       });
       if (exists >= 0) {
@@ -44248,7 +44874,7 @@ function TimetableSection({
       return !t.schoolId || String(t.schoolId) !== String(mySchoolId);
     });
     setTimetable([...otherSchoolEntries, ...newSchoolTimetable]);
-    toast("✅ " + selDay + "'s timetable copied to " + copyTargets.join(", ") + "!", "success");
+    toast("✅ " + selDay + "'s timetable copied to " + copyTargets.join(", ") + "!" + (clashes ? " " + clashes + " period me teacher busy tha, teacher khali rakha hai." : ""), "success");
     setCopyMode(false);
     setCopyTargets([]);
   };
@@ -44336,7 +44962,53 @@ function TimetableSection({
     style: {
       maxWidth: 200
     }
-  })), /*#__PURE__*/React.createElement("div", {
+  })), canEdit && /*#__PURE__*/React.createElement(TimetableSetup, {
+    cfg: cfg,
+    onSave: function (v) {
+      saveCfg({
+        timing: v
+      });
+      toast("School timing saved", "success");
+    }
+  }), canEdit && /*#__PURE__*/React.createElement("div", {
+    onClick: toggleAuto,
+    role: "switch",
+    "aria-checked": autoOn,
+    style: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      marginBottom: 14,
+      cursor: "pointer"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 13,
+      fontWeight: 700,
+      color: T.text
+    }
+  }, "✨ Period, Subject & Teacher Suggestion"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      width: 44,
+      height: 24,
+      borderRadius: 20,
+      background: autoOn ? T.accent : T.border,
+      position: "relative",
+      flexShrink: 0
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      position: "absolute",
+      top: 3,
+      left: autoOn ? 23 : 3,
+      width: 18,
+      height: 18,
+      borderRadius: "50%",
+      background: "#fff",
+      transition: "left .2s"
+    }
+  }))), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: 8,
@@ -44361,7 +45033,31 @@ function TimetableSection({
       boxShadow: selDay === d ? "0 2px 10px " + T.accent + "60" : "none",
       transition: "all 0.18s"
     }
-  }, dayShort[d], d === todayName ? " • Today" : ""))), periods.length === 0 ? /*#__PURE__*/React.createElement(Card, {
+  }, dayShort[d], d === todayName ? " • Today" : ""))), canEdit && autoOn && /*#__PURE__*/React.createElement(TimetableAutoPanel, {
+    key: selClass + selDay,
+    cls: selClass,
+    day: selDay,
+    entries: schoolTimetable,
+    teachers: myTeachers,
+    cfg: cfg,
+    classes: CLASSES,
+    onCfg: saveCfg,
+    onAdd: function (list) {
+      savePeriods([...periodsRef.current, ...list]);
+      list.forEach(function (d, i) {
+        if (list.findIndex(function (x) {
+          return x.teacher === d.teacher;
+        }) === i) notifyTeacherOfPeriod(d.teacher);
+      });
+      toast(list.length + " periods added", "success");
+    }
+  }), timing && timing.recess && /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 12,
+      color: T.textMuted,
+      marginBottom: 10
+    }
+  }, "🍱 Recess: ", tt12(timing.recess.start), " → ", tt12(timing.recess.end)), periods.length === 0 ? /*#__PURE__*/React.createElement(Card, {
     style: {
       padding: 32,
       textAlign: "center"
@@ -83701,7 +84397,7 @@ function DataManagerSection({
     label: "Timetable",
     icon: "📅",
     color: "#14B8A6",
-    count: () => timetable.filter(t => !t.schoolId || sameId(t.schoolId, mySchoolId)).length,
+    count: () => timetable.filter(t => t.class !== "__config__" && (!t.schoolId || sameId(t.schoolId, mySchoolId))).length,
     clear: () => {
       const k = (timetable || []).filter(t => t.schoolId && String(t.schoolId) !== String(mySchoolId));
       setTimetable(k);
