@@ -298,7 +298,7 @@ document.head.appendChild(earlyHideStyle);
   };
 
   // ---------- pickups: har student ka alag doc (S_<sid>__pickups@<studentId>) ----------
-  var SPLIT = { pickups: 1, medicals: 1, leaves: 1, fees: 1, students: 1 };
+  var SPLIT = { pickups: 1, medicals: 1, leaves: 1, fees: 1, students: 1, chats: 1, alerts: 1 };
   function isSplitPath(p) { return p && !p.container && p.kind === 'S' && SPLIT[p.k] === 1 && (!p.rest || !p.rest.length); }
   function lowUser() { var pf = root.__ssMyProf; return !!pf && (pf.role === 'parent' || pf.role === 'student'); }
   function myStu() { var pf = root.__ssMyProf; return pf && pf.studentId != null ? String(pf.studentId) : ''; }
@@ -316,7 +316,7 @@ document.head.appendChild(earlyHideStyle);
     return { list: order.map(function (id) { return byId[id]; }), docs: docs, legacy: legacy, old: old };
   }
   DB.prototype._pickDoc = function (key, sid, stu) { return this.col.doc(docIdOf({ kind: 'S', sid: sid, k: key }) + '@' + enc(stu || 'none')); };
-  DB.prototype._pickQuery = function (key, sid) { return this.col.where('sid', '==', sid).where('k', 'in', [key, key + '_s']); };
+  DB.prototype._pickQuery = function (key, sid) { return this.col.where('sid', '==', sid).where('k', 'in', key === 'alerts' ? ['alerts', 'alertsPublic', 'alerts_s'] : [key, key + '_s']); };
   DB.prototype._pickValue = function (key, qs, sid) {
     var self = this, m = mergePickups(qs, key);
     self._mig = self._mig || {};
@@ -371,6 +371,117 @@ document.head.appendChild(earlyHideStyle);
   // parent ke liye star list load karo
   DB.prototype._loadStars = function (sid) {
     return this.col.doc(docIdOf({ kind: 'S', sid: sid, k: 'studentStars' })).get().then(function (d) { if (d.exists) root.__ssStars = accList(parseV(d)); }, function () {});
+  };
+
+  // ---------- alerts: student wale alag doc, sabke liye wale alertsPublic, baaki staff only ----------
+  function lowerName(v) { return String(v == null ? '' : v).trim().toLowerCase(); }
+  function alertRef(e) { return { id: e.forStudentId || e.studentId, name: e.forStudentName || e.studentName }; }
+  function alertOwner(e, students) {
+    if (e.isAll || e.studentId === 'ALL') return '';
+    var r = alertRef(e), hit = [];
+    if (r.id) {
+      hit = students.filter(function (x) { return String(x.id) === String(r.id); });
+      if (!hit.length) hit = students.filter(function (x) { return lowerName(x.name) === lowerName(r.id); });
+      if (hit.length === 1) return String(hit[0].id);
+      if (/^\d+$/.test(String(r.id))) return String(r.id);
+    }
+    if (r.name) {
+      hit = students.filter(function (x) { return lowerName(x.name) === lowerName(r.name); });
+      if (hit.length > 1 && e.studentClass) hit = hit.filter(function (x) { return x['class'] === e.studentClass; });
+      if (hit.length === 1) return String(hit[0].id);
+    }
+    return '';
+  }
+  function alertIsPublic(e) {
+    var r = alertRef(e);
+    if (e.isAll || e.studentId === 'ALL') return true;
+    if (r.id || r.name) return false;
+    if (root.__ssParentSees(e, {}, [], null)) return true;
+    var roles = [].concat(e.target_roles || [], e.forRoles || []);
+    return !!(e.targetClass || e.forClass || e['class']) && (!roles.length || roles.indexOf('parent') !== -1) && !e.forTeacher && !e.forEmployee && !e.isClassSummary;
+  }
+  function alertTime(e) { var n = Number(e.id); return isFinite(n) && n > 1e11 ? n : (Date.parse(e.timestamp || e.createdAt || '') || 0); }
+  function joinAlerts(lists) {
+    var byId = {}, order = [];
+    lists.forEach(function (l) { l.forEach(function (e) { var id = String(e.id); if (!(id in byId)) order.push(id); byId[id] = e; }); });
+    return order.map(function (id) { return byId[id]; }).map(function (e, i) { return [e, i]; })
+      .sort(function (a, b) { return (alertTime(b[0]) - alertTime(a[0])) || (a[1] - b[1]); }).map(function (a) { return a[0]; });
+  }
+  function readSeen() { try { return JSON.parse(root.localStorage.getItem('ss_read_alerts') || '[]'); } catch (e) { return []; } }
+  function parentAlerts(own, pub) {
+    var seen = readSeen();
+    var list = joinAlerts([pub.map(function (e) { return seen.indexOf(String(e.id)) !== -1 ? Object.assign({}, e, { read: true }) : e; }), own]);
+    return list.length ? JSON.stringify(list) : null;
+  }
+  function staffAlerts(qs) {
+    var legacy = [], pub = [], split = [], docs = {};
+    qs.forEach(function (d) {
+      var x = d.data(), l = accList(parseV(d));
+      if (x.k === 'alerts') legacy = legacy.concat(l); else if (x.k === 'alertsPublic') pub = pub.concat(l); else { docs[x.id] = l; split = split.concat(l); }
+    });
+    return { list: joinAlerts([legacy, pub, split]), legacy: legacy, pub: pub, docs: docs };
+  }
+  DB.prototype._alertsDoc = function (sid, k) { return this.col.doc(docIdOf({ kind: 'S', sid: sid, k: k })); };
+  DB.prototype._alertsValue = function (qs, sid) {
+    var self = this, m = staffAlerts(qs);
+    if (m.legacy.some(function (e) { return alertRef(e).id || alertRef(e).name || alertIsPublic(e); }) && !self._alMig) {
+      self._alMig = 1;
+      setTimeout(function () { self._saveAlerts(sid, function (cur) { return cur; }).catch(function (e) { console.warn('alerts split failed', e); }).then(function () { self._alMig = 0; }); }, 0);
+    }
+    return m.list.length ? JSON.stringify(m.list) : null;
+  };
+  DB.prototype._readAlerts = function (sid) {
+    var self = this;
+    if (!lowUser()) return self._pickQuery('alerts', sid).get().then(function (qs) { return self._alertsValue(qs, sid); });
+    var get = function (ref) { return ref.get().then(function (s) { return s.exists ? accList(parseV(s)) : []; }); };
+    return Promise.all([get(self._pickDoc('alerts', sid, myStu())), get(self._alertsDoc(sid, 'alertsPublic'))]).then(function (r) { return parentAlerts(r[0], r[1]); });
+  };
+  DB.prototype._listenAlerts = function (sid, deliver, fail) {
+    var own = null, pub = null;
+    var go = function () { if (own && pub) deliver(parentAlerts(own, pub)); };
+    var a = this._pickDoc('alerts', sid, myStu()).onSnapshot(function (s) { own = s.exists ? accList(parseV(s)) : []; go(); }, fail);
+    var b = this._alertsDoc(sid, 'alertsPublic').onSnapshot(function (s) { pub = s.exists ? accList(parseV(s)) : []; go(); }, fail);
+    return function () { a(); b(); };
+  };
+  DB.prototype._saveAlerts = function (sid, mutate) {
+    var self = this;
+    var pack = function (k, stu, list) { return { k: k, id: stu, sid: sid, v: JSON.stringify(JSON.stringify(list)), t: self.fb.firestore.FieldValue.serverTimestamp() }; };
+    if (lowUser()) { // parent sirf apne bachche wala doc likhta hai
+      var stu = myStu();
+      if (!stu) return Promise.reject(new Error('parent profile has no studentId'));
+      var ref = self._pickDoc('alerts', sid, stu), pref = self._alertsDoc(sid, 'alertsPublic');
+      return self._pickDoc('students', sid, stu).get().then(function (d) { return d.exists ? accList(parseV(d)) : []; }, function () { return []; }).then(function (mine) {
+        return self.fs.runTransaction(function (tx) {
+          return Promise.all([tx.get(ref), tx.get(pref)]).then(function (got) {
+            var own = got[0].exists ? accList(parseV(got[0])) : [], pub = got[1].exists ? accList(parseV(got[1])) : [];
+            var next = accList(mutate(parentAlerts(own, pub))), pubIds = {};
+            pub.forEach(function (e) { pubIds[String(e.id)] = 1; });
+            var seen = readSeen();
+            next.forEach(function (e) { var id = String(e.id); if (pubIds[id] && e.read && seen.indexOf(id) === -1) seen.push(id); });
+            try { root.localStorage.setItem('ss_read_alerts', JSON.stringify(seen.slice(-300))); } catch (x) {}
+            var keep = next.filter(function (e) { if (pubIds[String(e.id)]) return false; var o = alertOwner(e, mine); return o === stu || (o === '' && !alertRef(e).id && !alertRef(e).name); });
+            tx.set(ref, pack('alerts_s', stu, keep));
+          });
+        });
+      });
+    }
+    var names = self._pickQuery('students', sid).get().then(function (q) { return mergePickups(q, 'students').list; }, function () { return []; });
+    return Promise.all([self._pickQuery('alerts', sid).get(), names]).then(function (got) {
+      var m = staffAlerts(got[0]), students = got[1], next = accList(mutate(JSON.stringify(m.list))), groups = {}, pub = [], rest = [];
+      next.forEach(function (e) {
+        var o = alertOwner(e, students);
+        if (o) (groups[o] = groups[o] || []).push(e); else if (alertIsPublic(e)) pub.push(e); else rest.push(e);
+      });
+      Object.keys(m.docs).forEach(function (k) { if (!groups[k]) groups[k] = []; });
+      var writes = Object.keys(groups).filter(function (k) { return JSON.stringify(groups[k]) !== JSON.stringify(m.docs[k]); })
+        .map(function (k) { return { ref: self._pickDoc('alerts', sid, k), data: pack('alerts_s', k, groups[k]) }; });
+      if (JSON.stringify(pub) !== JSON.stringify(m.pub)) writes.push({ ref: self._alertsDoc(sid, 'alertsPublic'), data: pack('alertsPublic', '', pub) });
+      if (JSON.stringify(rest) !== JSON.stringify(m.legacy)) writes.push({ ref: self._alertsDoc(sid, 'alerts'), data: pack('alerts', '', rest) });
+      var chunks = []; for (var i = 0; i < writes.length; i += 400) chunks.push(writes.slice(i, i + 400));
+      return chunks.reduce(function (pr, ch) {
+        return pr.then(function () { var b = self.fs.batch(); ch.forEach(function (w) { b.set(w.ref, w.data); }); return b.commit(); });
+      }, Promise.resolve());
+    });
   };
 
   // ---------- DB ----------
@@ -457,6 +568,7 @@ document.head.appendChild(earlyHideStyle);
     return self._ready.then(function () {
       if (p.container) return self._containerQuery(p.container).get().then(function (qs) { return self._assemble(p.container, qs); });
       if (isSplitPath(p)) {
+        if (p.k === 'alerts') return self._readAlerts(p.sid);
         if (lowUser() && p.k === 'students') return self._loadStars(p.sid).then(function () { return self._pickDoc(p.k, p.sid, myStu()).get(); }).then(function (s) { return s.exists ? parseV(s) : null; });
         if (lowUser()) return self._pickDoc(p.k, p.sid, myStu()).get().then(function (s) { return s.exists ? parseV(s) : null; });
         return self._pickQuery(p.k, p.sid).get().then(function (qs) { return self._pickValue(p.k, qs, p.sid); });
@@ -471,6 +583,14 @@ document.head.appendChild(earlyHideStyle);
   DB.prototype._txn = function (p, mutate) {
     var self = this, docRef = self.col.doc(docIdOf(p));
     return self._ready.then(function () {
+      if (p && !p.container && p.kind === 'S' && p.k === 'alerts') {
+        if (!p.rest || !p.rest.length) return self._saveAlerts(p.sid, mutate);
+        return self._saveAlerts(p.sid, function (cur) { // push / ek alert ka update
+          var map = {}; accList(cur).forEach(function (e) { map[String(e.id)] = e; });
+          var out = mutate(map) || {};
+          return Object.keys(out).map(function (k) { var e = out[k]; if (e && e.id == null) e.id = k; return e; }).filter(Boolean);
+        });
+      }
       if (isSplitPath(p)) return self._savePickups(p.k, p.sid, mutate);
       if (isAccountsPath(p)) {
         if (self._isSuper()) return self._saveAllAccounts(mutate);
@@ -634,12 +754,13 @@ document.head.appendChild(earlyHideStyle);
         var allAcc = isAccountsPath(p) && db._isSuper();
         var allPick = isSplitPath(p) && !lowUser();
         if (isSplitPath(p) && p.k === 'students' && lowUser()) db._loadStars(p.sid);
+        if (isSplitPath(p) && p.k === 'alerts' && lowUser()) { entry.unsub = db._listenAlerts(p.sid, deliver, fail); if (entry.dead) entry.unsub(); return; }
         var target = isSplitPath(p) ? (allPick ? db._pickQuery(p.k, p.sid) : db._pickDoc(p.k, p.sid, myStu())) : p.container ? db._containerQuery(p.container) : allAcc ? db.col.where('k', '==', 'userAccounts') : isAccountsPath(p) ? db._accountsDoc() : db.col.doc(docIdOf(p));
         entry.unsub = target.onSnapshot(function (s) {
           var val;
           if (p.container) val = db._assemble(p.container, s);
           else if (allAcc) val = db._accountsValue(s);
-          else if (allPick) val = db._pickValue(p.k, s, p.sid);
+          else if (allPick) val = p.k === 'alerts' ? db._alertsValue(s, p.sid) : db._pickValue(p.k, s, p.sid);
           else val = s.exists ? getIn(parseV(s), p.rest) : null;
           if (isSchoolListPath(p)) { db._withCreds(p, val).then(deliver, function () { deliver(val); }); } else deliver(val);
         }, fail);
