@@ -298,17 +298,18 @@ document.head.appendChild(earlyHideStyle);
   };
 
   // ---------- pickups: har student ka alag doc (S_<sid>__pickups@<studentId>) ----------
-  var SPLIT = { pickups: 1, medicals: 1, leaves: 1, fees: 1 };
+  var SPLIT = { pickups: 1, medicals: 1, leaves: 1, fees: 1, students: 1 };
   function isSplitPath(p) { return p && !p.container && p.kind === 'S' && SPLIT[p.k] === 1 && (!p.rest || !p.rest.length); }
   function lowUser() { var pf = root.__ssMyProf; return !!pf && (pf.role === 'parent' || pf.role === 'student'); }
   function myStu() { var pf = root.__ssMyProf; return pf && pf.studentId != null ? String(pf.studentId) : ''; }
   function isStudentLeave(e) { return (e.fromRole === 'parent' || e.fromRole === 'student') && !!e.studentName; }
   function needsStuId(e, key) { return (e.studentId == null || e.studentId === '') && (key === 'fees' ? !!e.studentName : key === 'leaves' && isStudentLeave(e)); }
+  function stuOf(e, key) { var v = key === 'students' ? e.id : e.studentId; return v == null ? '' : String(v); }
   function mergePickups(qs, key) {
     var legacy = [], split = [], byId = {}, order = [], docs = {}, old = false;
     qs.forEach(function (d) {
       var x = d.data(), l = accList(parseV(d));
-      if (x.k === key) { legacy = legacy.concat(l); if (l.some(function (e) { return (e.studentId != null && e.studentId !== '') || needsStuId(e, key); })) old = true; }
+      if (x.k === key) { legacy = legacy.concat(l); if (l.some(function (e) { return stuOf(e, key) !== '' || needsStuId(e, key); })) old = true; }
       else { docs[x.id] = l; split = split.concat(l); }
     });
     legacy.concat(split).forEach(function (e) { var id = String(e.id); if (!(id in byId)) order.push(id); byId[id] = e; });
@@ -334,14 +335,15 @@ document.head.appendChild(earlyHideStyle);
       var ref = self._pickDoc(key, sid, stu);
       return self.fs.runTransaction(function (tx) {
         return tx.get(ref).then(function (s) {
-          var next = accList(mutate(s.exists ? parseV(s) : null)).filter(function (e) { return String(e.studentId) === stu; });
+          var next = accList(mutate(s.exists ? parseV(s) : null)).filter(function (e) { return stuOf(e, key) === stu; });
           tx.set(ref, pack(key + '_s', stu, next));
         });
       });
     }
-    var names = key !== 'leaves' && key !== 'fees' ? Promise.resolve([]) : self.col.doc(docIdOf({ kind: 'S', sid: sid, k: 'students' })).get().then(function (d) { return d.exists ? accList(parseV(d)) : []; }, function () { return []; });
+    var names = key !== 'leaves' && key !== 'fees' ? Promise.resolve([]) : self._pickQuery('students', sid).get().then(function (q) { return mergePickups(q, 'students').list; }, function () { return []; });
     return Promise.all([self._pickQuery(key, sid).get(), names]).then(function (got) {
       var qs = got[0], students = got[1], m = mergePickups(qs, key), next = accList(mutate(JSON.stringify(m.list))), groups = {}, rest = [];
+      if (key === 'students' && next.length > 0 && m.list.length > 3 && next.length < m.list.length / 2) { console.warn('student save blocked: list looks incomplete', m.list.length, next.length); return; }
       next.forEach(function (e) {
         if (needsStuId(e, key)) { // naam se student ID jodo (same naam ho to class se)
           var hit = students.filter(function (x) { return String(x.name || '').trim().toLowerCase() === String(e.studentName).trim().toLowerCase(); });
@@ -349,16 +351,26 @@ document.head.appendChild(earlyHideStyle);
           if (hit.length > 1 && cls) hit = hit.filter(function (x) { return x['class'] === cls; });
           if (hit.length === 1) e.studentId = hit[0].id;
         }
-        if (e.studentId == null || e.studentId === '') rest.push(e); else (groups[String(e.studentId)] = groups[String(e.studentId)] || []).push(e); });
+        var gk = stuOf(e, key); if (gk === '') rest.push(e); else (groups[gk] = groups[gk] || []).push(e); });
       Object.keys(m.docs).forEach(function (k) { if (!groups[k]) groups[k] = []; });
       var writes = Object.keys(groups).filter(function (k) { return JSON.stringify(groups[k]) !== JSON.stringify(m.docs[k]); })
         .map(function (k) { return { ref: self._pickDoc(key, sid, k), data: pack(key + '_s', k, groups[k]) }; });
       if (JSON.stringify(rest) !== JSON.stringify(m.legacy)) writes.push({ ref: self.col.doc(docIdOf({ kind: 'S', sid: sid, k: key })), data: pack(key, '', rest) });
+      var extra = Promise.resolve();
+      if (key === 'students') { // parents ke ticker ke liye sirf star walon ke naam
+        var stars = JSON.stringify(next.filter(function (e) { return e.starWeek || e.starMonth; }).map(function (e) { return { id: e.id, name: e.name, schoolId: e.schoolId, starWeek: !!e.starWeek, starMonth: !!e.starMonth }; }));
+        var sref = self.col.doc(docIdOf({ kind: 'S', sid: sid, k: 'studentStars' }));
+        extra = sref.get().then(function (d) { if (!d.exists || parseV(d) !== stars) return sref.set({ k: 'studentStars', id: '', sid: sid, v: JSON.stringify(stars), t: self.fb.firestore.FieldValue.serverTimestamp() }); }).catch(function (e) { console.warn('stars save failed', e); });
+      }
       var chunks = []; for (var i = 0; i < writes.length; i += 400) chunks.push(writes.slice(i, i + 400));
       return chunks.reduce(function (pr, ch) {
         return pr.then(function () { var b = self.fs.batch(); ch.forEach(function (w) { b.set(w.ref, w.data); }); return b.commit(); });
-      }, Promise.resolve());
+      }, extra);
     });
+  };
+  // parent ke liye star list load karo
+  DB.prototype._loadStars = function (sid) {
+    return this.col.doc(docIdOf({ kind: 'S', sid: sid, k: 'studentStars' })).get().then(function (d) { if (d.exists) root.__ssStars = accList(parseV(d)); }, function () {});
   };
 
   // ---------- DB ----------
@@ -445,6 +457,7 @@ document.head.appendChild(earlyHideStyle);
     return self._ready.then(function () {
       if (p.container) return self._containerQuery(p.container).get().then(function (qs) { return self._assemble(p.container, qs); });
       if (isSplitPath(p)) {
+        if (lowUser() && p.k === 'students') return self._loadStars(p.sid).then(function () { return self._pickDoc(p.k, p.sid, myStu()).get(); }).then(function (s) { return s.exists ? parseV(s) : null; });
         if (lowUser()) return self._pickDoc(p.k, p.sid, myStu()).get().then(function (s) { return s.exists ? parseV(s) : null; });
         return self._pickQuery(p.k, p.sid).get().then(function (qs) { return self._pickValue(p.k, qs, p.sid); });
       }
@@ -620,6 +633,7 @@ document.head.appendChild(earlyHideStyle);
         if (entry.dead) return;
         var allAcc = isAccountsPath(p) && db._isSuper();
         var allPick = isSplitPath(p) && !lowUser();
+        if (isSplitPath(p) && p.k === 'students' && lowUser()) db._loadStars(p.sid);
         var target = isSplitPath(p) ? (allPick ? db._pickQuery(p.k, p.sid) : db._pickDoc(p.k, p.sid, myStu())) : p.container ? db._containerQuery(p.container) : allAcc ? db.col.where('k', '==', 'userAccounts') : isAccountsPath(p) ? db._accountsDoc() : db.col.doc(docIdOf(p));
         entry.unsub = target.onSnapshot(function (s) {
           var val;
@@ -14339,12 +14353,13 @@ function TopBar({
       color: "#4F8EF7",
       text: n.title
     }));
-    const starW = (students || []).filter(s => s.starWeek && (!schoolId || !s.schoolId || sameId(s.schoolId, schoolId))).map(s => ({
+    const starSrc = (role === "parent" || role === "student") && window.__ssStars ? window.__ssStars : students || [];
+    const starW = starSrc.filter(s => s.starWeek && (!schoolId || !s.schoolId || sameId(s.schoolId, schoolId))).map(s => ({
       icon: "⭐",
       color: "#FFD700",
       text: `Star of Week: ${s.name}`
     }));
-    const starM = (students || []).filter(s => s.starMonth && (!schoolId || !s.schoolId || sameId(s.schoolId, schoolId))).map(s => ({
+    const starM = starSrc.filter(s => s.starMonth && (!schoolId || !s.schoolId || sameId(s.schoolId, schoolId))).map(s => ({
       icon: "🏆",
       color: "#F75555",
       text: `Star of Month: ${s.name}`
