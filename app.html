@@ -466,7 +466,9 @@ document.head.appendChild(earlyHideStyle);
           docRef = self._accountsDoc();
           return self.fs.runTransaction(function (tx) {
             return tx.get(docRef).then(function (s) {
+              var cur = s.exists ? accList(parseV(s)) : [];
               var next = accList(mutate(s.exists ? parseV(s) : null)).filter(function (a) { return accSid(a) === mine; });
+              if (cur.length > 3 && next.length < cur.length / 2) { console.warn('account save roka: list adhoori hai', cur.length, next.length); return; }
               tx.set(docRef, { k: 'userAccounts', id: '', sid: mine, v: JSON.stringify(JSON.stringify(next)), t: self.fb.firestore.FieldValue.serverTimestamp() });
             });
           });
@@ -756,7 +758,7 @@ document.head.appendChild(earlyHideStyle);
   // Logged-in user apna password kabhi bhi badal sakta hai
   root.__ssChangePassword = function () {
     var u = fb().auth().currentUser;
-    if (!u || u.isAnonymous) { alert('Demo mode mein password change nahi hota.'); return; }
+    if (!u || u.isAnonymous) { alert('Password cannot be changed in demo mode.'); return; }
     if (document.getElementById('ss-change-pw')) return;
     var o = document.createElement('div'); o.id = 'ss-change-pw';
     o.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(10,15,30,.92);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif';
@@ -778,12 +780,12 @@ document.head.appendChild(earlyHideStyle);
         await u.reauthenticateWithCredential(fb().auth.EmailAuthProvider.credential(u.email, cur));
         await u.updatePassword(a);
       } catch (e) {
-        msg.textContent = e && (e.code === 'auth/wrong-password' || e.code === 'auth/invalid-credential') ? 'Current password galat hai' : 'Password change nahi hua, dobara try karein';
+        msg.textContent = e && (e.code === 'auth/wrong-password' || e.code === 'auth/invalid-credential') ? 'Current password is incorrect' : 'Password was not changed, please try again';
         el('sscpb').disabled = false; return;
       }
       try { await fb().firestore().collection('users').doc(u.uid).set({ mustChangePw: false }, { merge: true }); } catch (e) { console.warn('mustChangePw update failed', e); }
       if (root.__ssMyProf) root.__ssMyProf.mustChangePw = false;
-      o.remove(); alert('Password badal gaya ✅');
+      o.remove(); alert('Password changed ✅');
     };
   };
   // Parent ko sirf apne bachche ke (ya sabke liye bheje gaye) alerts dikhte hain
@@ -812,6 +814,37 @@ document.head.appendChild(earlyHideStyle);
     var cls = a.targetClass || a.forClass || a.class;
     if (cls) return !!child && child.class === cls;
     return roles.indexOf('parent') !== -1 || a.forRole === 'parent';
+  };
+  // users collection (login records) se gayab accounts list mein wapas jodo
+  root.__ssRestoreAccounts = async function (setList) {
+    var pf = root.__ssMyProf || {};
+    var sid = String(pf.schoolId == null ? '' : pf.schoolId).replace(/^SCH_/, '');
+    if (!sid) { alert('Please log in as principal, founder or vice principal and try again.'); return; }
+    var found = [];
+    try {
+      var variants = [sid, 'SCH_' + sid];
+      for (var i = 0; i < variants.length; i++) {
+        try {
+          var qs = await fb().firestore().collection('users').where('schoolId', '==', variants[i]).get();
+          qs.forEach(function (d) {
+            var x = d.data(), a = null;
+            try { a = JSON.parse(x.acc || ''); } catch (e) {}
+            if (!a) a = { id: isNaN(+x.accId) ? x.accId : +x.accId, role: x.role, username: x.username, name: x.name, schoolId: x.schoolId, studentId: x.studentId, active: x.active };
+            delete a.password; delete a.authPending; a.authUid = d.id;
+            if (a.schoolId == null || a.schoolId === '') a.schoolId = x.schoolId;
+            if (a.role && a.role !== 'superadmin') found.push(a);
+          });
+        } catch (e) { if (i === 0) throw e; }
+      }
+    } catch (e) { console.warn('restore failed', e); alert('Could not read the records: ' + (e.code || e.message)); return; }
+    var added = 0;
+    setList(function (prev) {
+      var ids = {}; (prev || []).forEach(function (a) { ids[String(a.id)] = 1; });
+      var missing = found.filter(function (a) { if (ids[String(a.id)]) return false; ids[String(a.id)] = 1; return true; });
+      added = missing.length;
+      return missing.length ? (prev || []).concat(missing) : prev;
+    });
+    setTimeout(function () { alert(added ? added + ' accounts restored ✅' : 'No missing accounts found. Login records: ' + found.length); }, 800);
   };
   function secondaryAuth() {
     var app; try { app = fb().app('ssSecondary'); } catch (e) { app = fb().initializeApp(fb().app().options, 'ssSecondary'); }
@@ -2191,7 +2224,7 @@ const THEME_META = {
   clay: {
     label: "Clay",
     icon: "🎨",
-    desc: "Rang-birangi"
+    desc: "Colorful"
   },
   gold: {
     label: "Gold",
@@ -19431,7 +19464,7 @@ function StudentsSection({
               studentName: data.name,
               active: true
             };
-            toast(`👫 Sibling add ho gaya! Naye login details popup mein dekhein.`, "success");
+            toast(`👫 Sibling added! See the new login details in the popup.`, "success");
             return [...prev, siblingAcc];
           } else {
             const newParentAcc = {
@@ -25243,7 +25276,7 @@ function LeavesSection({
         color: used > quota ? T.red : T.textMuted,
         marginTop: 4
       }
-    }, lv.leaveType, " used this year: ", used, "/", quota, " days • Baaki: ", Math.max(0, quota - used), " ", used > quota ? "⚠️ Quota exceeded" : ""), lv.dateChangeRequest && lv.dateChangeRequest.status === "pending" && /*#__PURE__*/React.createElement("div", {
+    }, lv.leaveType, " used this year: ", used, "/", quota, " days • Remaining: ", Math.max(0, quota - used), " ", used > quota ? "⚠️ Quota exceeded" : ""), lv.dateChangeRequest && lv.dateChangeRequest.status === "pending" && /*#__PURE__*/React.createElement("div", {
       style: {
         marginTop: 8,
         background: `${T.yellow}10`,
@@ -62936,7 +62969,7 @@ function SchoolsSection({
       alert("Password is not saved. Tap 🔄 Reset first, then send on WhatsApp.");
       return;
     }
-    const msg = `🛡️ SchoolShield — Principal Login%0A%0A🏫 School: ${s.name}%0A👩‍💼 Principal: ${s.principalName || ""}%0A%0A👤 Login ID: ${s.principalUsername || "principal_" + (s.name || "school").toLowerCase().split(" ")[0]}%0A🔑 Password: ${isEm ? encodeURIComponent("Set your own password using the link sent to your email (Forgot Password)") : s.principalPassword || "Hidden (reset karwayein)"}%0A%0A🔗 Login: https://schoolshield.pro%0A%0AYeh credentials sirf aapke liye hain. Kisi se share mat karein.`;
+    const msg = `🛡️ SchoolShield — Principal Login%0A%0A🏫 School: ${s.name}%0A👩‍💼 Principal: ${s.principalName || ""}%0A%0A👤 Login ID: ${s.principalUsername || "principal_" + (s.name || "school").toLowerCase().split(" ")[0]}%0A🔑 Password: ${isEm ? encodeURIComponent("Set your own password using the link sent to your email (Forgot Password)") : s.principalPassword || "Hidden (ask for a reset)"}%0A%0A🔗 Login: https://schoolshield.pro%0A%0AYeh credentials sirf aapke liye hain. Kisi se share mat karein.`;
     window.open(`https://wa.me/91${mobile}?text=${msg}`, "_blank");
   };
   const graceDaysForSchool = school => {
@@ -63254,7 +63287,7 @@ function SchoolsSection({
       small: true
     }, viewCreds === s.id + "_founder" ? "Hide" : "Show"), /*#__PURE__*/React.createElement(Btn, {
       onClick: () => {
-        const msg = `🏛️ SchoolShield — Founder Login%0A%0A🏫 School: ${s.name}%0A%0A👤 Login ID: ${s.founderUsername}%0A🔑 Password: ${s.founderPassword || "Hidden (reset karwayein)"}%0A%0A🔗 Login: https://schoolshield.pro`;
+        const msg = `🏛️ SchoolShield — Founder Login%0A%0A🏫 School: ${s.name}%0A%0A👤 Login ID: ${s.founderUsername}%0A🔑 Password: ${s.founderPassword || "Hidden (ask for a reset)"}%0A%0A🔗 Login: https://schoolshield.pro`;
         window.open(`https://wa.me/91${s.founderMobile}?text=${msg}`, "_blank");
       },
       color: T.green,
@@ -77907,7 +77940,7 @@ function AccountsSection({
   };
   const whatsappShare = acc => {
     if (!acc.password) {
-      toast("Password hidden hai. Pehle password reset karein.", "info");
+      toast("Password is hidden. Please reset it first.", "info");
       return;
     }
     const roleLabel = acc.role.replace("_", " ").replace(/\b\w/g, c => c.toUpperCase());
@@ -78174,7 +78207,8 @@ function AccountsSection({
     action: /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
-        gap: 8
+        gap: 8,
+        flexWrap: "wrap"
       }
     }, canAddDemo && /*#__PURE__*/React.createElement(Btn, {
       onClick: () => setShowDemoForm(!showDemoForm),
@@ -78182,7 +78216,10 @@ function AccountsSection({
     }, "🎭 Add Demo/Custom Account"), /*#__PURE__*/React.createElement(Btn, {
       onClick: () => setShowForm(!showForm),
       color: T.accent
-    }, "+ Add Staff / Parent"))
+    }, "+ Add Staff / Parent"), /*#__PURE__*/React.createElement(Btn, {
+      onClick: () => window.__ssRestoreAccounts(setUserAccounts),
+      color: T.green
+    }, "♻️ Restore Accounts"))
   }), showDemoForm && /*#__PURE__*/React.createElement("div", {
     style: {
       background: T.card,
@@ -78983,7 +79020,7 @@ function AccountsSection({
         fontSize: 12,
         color: T.textMuted
       }
-    }, "👤 ", acc.username, " \xA0|\xA0 🔑 ", acc.password || "Hidden (reset karein)", " \xA0|\xA0 📞 ", acc.phone), acc.assignedClass && /*#__PURE__*/React.createElement("p", {
+    }, "👤 ", acc.username, " \xA0|\xA0 🔑 ", acc.password || "Hidden (reset password)", " \xA0|\xA0 📞 ", acc.phone), acc.assignedClass && /*#__PURE__*/React.createElement("p", {
       style: {
         fontSize: 11,
         color: T.textSub,
