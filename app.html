@@ -51165,46 +51165,58 @@ function ExperienceCertificateSection({
 var SS_CERT_TEMPLATES = [{
   id: "c1",
   name: "Participation",
-  img: "cert-c1.jpg",
+  img: "cert-c1.jpg?v=2",
   w: 744,
   h: 492,
   head: [238, 10, 564, 106],
-  nameY: 244,
-  cls: [448, 273],
-  date: [563, 456],
+  nameY: 245,
+  nameX: 390,
+  nameW: 340,
+  cls: [446, 277],
+  date: [535, 437],
+  lab: 457,
   font: 24
 }, {
   id: "c2",
   name: "Attendance",
-  img: "cert-c2.jpg",
+  img: "cert-c2.jpg?v=2",
   w: 729,
   h: 531,
   head: [212, 14, 542, 108],
-  nameY: 256,
-  cls: [432, 291],
-  date: [551, 503],
+  nameY: 254,
+  nameX: 405,
+  nameW: 370,
+  cls: [431, 291],
+  date: [522, 479],
+  lab: 501,
   font: 24
 }, {
   id: "c3",
   name: "Achievement (Portrait)",
-  img: "cert-c3.jpg",
+  img: "cert-c3.jpg?v=2",
   w: 802,
   h: 1024,
   head: [262, 20, 592, 214],
-  nameY: 500,
-  cls: [473, 553],
-  date: [570, 971],
+  nameY: 505,
+  nameX: 427,
+  nameW: 350,
+  cls: [472, 555],
+  date: [548, 945],
+  lab: 971,
   font: 30
 }, {
   id: "c4",
   name: "Achievement",
-  img: "cert-c4.jpg",
+  img: "cert-c4.jpg?v=2",
   w: 1536,
   h: 1024,
   head: [482, 30, 1078, 186],
-  nameY: 466,
-  cls: [840, 524],
-  date: [1092, 908],
+  nameY: 470,
+  nameX: 775,
+  nameW: 670,
+  cls: [839, 529],
+  date: [1031, 870],
+  lab: 908,
   font: 46
 }, {
   id: "d1",
@@ -51316,6 +51328,14 @@ function ssCertBox(g, x, y, w, h, r) {
   g.arcTo(x, y, x + w, y, r);
   g.closePath();
 }
+function ssCertClass(v) {
+  var s = String(v || "").trim().replace(/^class\s*/i, "");
+  var m = s.match(/^(\d{1,2})(?!\d)(?!\s*(?:st|nd|rd|th)\b)(.*)$/i);
+  if (!m) return s;
+  var n = Number(m[1]);
+  var suf = n % 100 >= 11 && n % 100 <= 13 ? "th" : n % 10 === 1 ? "st" : n % 10 === 2 ? "nd" : n % 10 === 3 ? "rd" : "th";
+  return n + suf + m[2];
+}
 function ssCertHeader(g, box, school, logo) {
   var x = box[0],
     y = box[1],
@@ -51346,9 +51366,10 @@ function ssCertDraw(canvas, tpl, d, school, bg, logo) {
   if (tpl.img) {
     if (bg) g.drawImage(bg, 0, 0, W, H);
     ssCertHeader(g, tpl.head, school, logo);
-    ssCertFit(g, d.name, W / 2, tpl.nameY, W * 0.45, tpl.font + 6, "800", ink);
-    ssCertFit(g, d.cls, tpl.cls[0], tpl.cls[1], W * 0.14, tpl.font, "700", ink);
-    ssCertFit(g, d.date, tpl.date[0], tpl.date[1], W * 0.13, Math.round(tpl.font * 0.75), "700", ink);
+    ssCertFit(g, d.name, tpl.nameX, tpl.nameY, tpl.nameW, tpl.font + 6, "800", ink);
+    ssCertFit(g, ssCertClass(d.cls), tpl.cls[0], tpl.cls[1], W * 0.14, tpl.font, "700", ink);
+    ssCertFit(g, d.date, tpl.date[0], tpl.date[1] - 5, W * 0.15, Math.round(tpl.font * 0.75), "700", ink);
+    ssCertFit(g, "Date", tpl.date[0], tpl.lab, W * 0.12, Math.round(tpl.font * 0.7), "800", ink);
     return;
   }
   var grad = g.createLinearGradient(0, 0, 0, H);
@@ -51391,7 +51412,7 @@ function ssCertDraw(canvas, tpl, d, school, bg, logo) {
   g.lineTo(W - 400, 586);
   g.stroke();
   g.setLineDash([]);
-  ssCertFit(g, "of Class " + (d.cls || "________"), W / 2, 650, 800, 40, "700", ink);
+  ssCertFit(g, "of Class " + (ssCertClass(d.cls) || "________"), W / 2, 650, 800, 40, "700", ink);
   g.font = "500 36px Outfit, sans-serif";
   g.fillStyle = "#334155";
   g.textAlign = "center";
@@ -51406,7 +51427,8 @@ function ssCertDraw(canvas, tpl, d, school, bg, logo) {
     g.stroke();
   });
   ssCertFit(g, "Principal", 350, 995, 300, 32, "700", ink);
-  ssCertFit(g, "Date : " + d.date, W - 350, 995, 320, 32, "700", ink);
+  ssCertFit(g, d.date, W - 350, 940, 300, 32, "700", ink);
+  ssCertFit(g, "Date", W - 350, 995, 300, 32, "700", ink);
   ssCertFit(g, "🏅", W / 2, 990, 200, 96, "400", "#000");
 }
 function ssCertLoad(src, done) {
