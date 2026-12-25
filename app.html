@@ -19,6 +19,33 @@ RULE 12: Single HTML file only — no external JS/CSS files
 -->
 <html lang="en">
 <head>
+<script>
+/* Blank screen guard: shows the error on screen and offers a reset for this phone */
+(function () {
+  var errors = [];
+  function note(t) { if (t && errors.length < 5) errors.push(String(t).slice(0, 300)); }
+  window.addEventListener('error', function (e) { note(e.message ? e.message + ' @ line ' + e.lineno : (e.target && e.target.src ? 'Could not load ' + e.target.src : '')); setTimeout(check, 2500); }, true);
+  window.addEventListener('unhandledrejection', function (e) { note(e.reason && (e.reason.message || e.reason)); });
+  function blank() { var r = document.getElementById('root'); return !r || !r.innerText.trim(); }
+  function check() {
+    if (!blank() || document.getElementById('ss-guard') || !document.body) return;
+    var d = document.createElement('div'); d.id = 'ss-guard';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#fff;color:#111;padding:24px;overflow:auto;font:15px system-ui,sans-serif';
+    var h = document.createElement('h3'); h.textContent = 'The app could not open';
+    var pre = document.createElement('pre'); pre.style.cssText = 'white-space:pre-wrap;background:#f3f3f3;padding:12px;border-radius:8px'; pre.textContent = errors.join('\n\n') || 'No error was reported. Check the internet connection.';
+    var b = document.createElement('button'); b.textContent = 'Reset app on this phone'; b.style.cssText = 'padding:12px 16px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-weight:700';
+    b.onclick = async function () {
+      try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
+      try { var k = await caches.keys(); await Promise.all(k.map(function (n) { return caches.delete(n); })); } catch (e) {}
+      try { var rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(function (r) { return r.unregister(); })); } catch (e) {}
+      try { indexedDB.deleteDatabase('firebaseLocalStorageDb'); } catch (e) {}
+      location.reload();
+    };
+    d.appendChild(h); d.appendChild(pre); d.appendChild(b); document.body.appendChild(d);
+  }
+  setTimeout(check, 20000);
+})();
+</script>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>SchoolShield — School Management Platform</title>
