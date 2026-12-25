@@ -125990,9 +125990,95 @@ function SmartDecisionEngineSection({
     }
   }, "Cancel")))));
 }
+
+/* Crash catcher: shows the real error and lets this phone log out without a full reset */
+class SSCrashCatcher extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = {
+      err: null,
+      where: ""
+    };
+  }
+  static getDerivedStateFromError(err) {
+    return {
+      err: err
+    };
+  }
+  componentDidCatch(err, info) {
+    this.setState({
+      where: String(info && info.componentStack || "").slice(0, 600)
+    });
+  }
+  render() {
+    if (!this.state.err) return this.props.children;
+    var err = this.state.err;
+    var role = "";
+    try {
+      role = localStorage.getItem("ss_session_role") || "not logged in";
+    } catch (e) {}
+    var text = "Role: " + role + "\n\n" + String(err && err.message || err) + "\n\n" + String(err && err.stack || "").slice(0, 700) + "\n" + this.state.where;
+    var logout = function () {
+      var reload = function () {
+        window.location.reload();
+      };
+      var dev = "";
+      try {
+        dev = localStorage.getItem("ss_device_id") || "";
+        localStorage.removeItem("ss_session_role");
+        localStorage.removeItem("ss_session_user");
+      } catch (e) {}
+      setTimeout(reload, 3000);
+      try {
+        window.db.ref("schoolshield/sessions/" + dev).remove().then(reload).catch(reload);
+      } catch (e) {
+        reload();
+      }
+    };
+    return /*#__PURE__*/React.createElement("div", {
+      style: {
+        position: "fixed",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        overflow: "auto",
+        background: "#fff",
+        color: "#111",
+        padding: 20,
+        fontFamily: "system-ui,sans-serif"
+      }
+    }, /*#__PURE__*/React.createElement("h3", null, "App crash ho gaya"), /*#__PURE__*/React.createElement("p", {
+      style: {
+        fontSize: 14,
+        margin: "8px 0"
+      }
+    }, "Is screen ka screenshot bhejiye."), /*#__PURE__*/React.createElement("pre", {
+      style: {
+        whiteSpace: "pre-wrap",
+        wordBreak: "break-word",
+        background: "#f3f3f3",
+        padding: 12,
+        borderRadius: 8,
+        fontSize: 12
+      }
+    }, text), /*#__PURE__*/React.createElement("button", {
+      onClick: logout,
+      style: {
+        marginTop: 12,
+        padding: "12px 16px",
+        border: 0,
+        borderRadius: 8,
+        background: "#2563eb",
+        color: "#fff",
+        fontWeight: 700
+      }
+    }, "Sirf logout karke kholo"));
+  }
+}
 if ((window.location.hash || "").indexOf("#school/") !== 0) {
   const root = ReactDOM.createRoot(document.getElementById('root'));
-  root.render(React.createElement(App));
+  root.render(React.createElement(SSCrashCatcher, null, React.createElement(App)));
   (function () {
     var el = document.getElementById('ss-splash');
     if (!el) return;
