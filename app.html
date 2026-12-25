@@ -19218,7 +19218,7 @@ function Dashboard({
           fontSize: 11,
           color: T.textMuted
         }
-      }, a.message || a.type.replace("_", " "), " • ", a.time)), !a.read && /*#__PURE__*/React.createElement(Badge, {
+      }, a.message || String(a.type || "Alert").replace("_", " "), " • ", a.time)), !a.read && /*#__PURE__*/React.createElement(Badge, {
         color: T.red
       }, "New"))), unpaidSchools.map(s => /*#__PURE__*/React.createElement("div", {
         key: s.id,
@@ -19444,7 +19444,7 @@ function Dashboard({
         fontSize: 11,
         color: T.textMuted
       }
-    }, a.type === "visitor" ? `${a.visitorName || ""} — ${a.purpose || "Meeting"} • ${a.time || ""}` : a.type === "bus_stop_reached" ? `✅ Bus reached: ${a.stopName || ""} ${a.time ? "• " + a.time : ""}` : a.type === "bus_one_stop_away" ? `⏰ Bus at ${a.prevStopName || "previous stop"} — One stop away from ${a.stopName || "your stop"}! ${a.time ? "• " + a.time : ""}` : (a.message || a.type.replace(/_/g, " ")) + (a.sentBy ? " — " + a.sentBy : "") + (alertDateLabel(a) ? " • " + alertDateLabel(a) : "") + (a.time ? " • " + a.time : ""))), !a.read && /*#__PURE__*/React.createElement(Badge, {
+    }, a.type === "visitor" ? `${a.visitorName || ""} — ${a.purpose || "Meeting"} • ${a.time || ""}` : a.type === "bus_stop_reached" ? `✅ Bus reached: ${a.stopName || ""} ${a.time ? "• " + a.time : ""}` : a.type === "bus_one_stop_away" ? `⏰ Bus at ${a.prevStopName || "previous stop"} — One stop away from ${a.stopName || "your stop"}! ${a.time ? "• " + a.time : ""}` : (a.message || String(a.type || "Alert").replace(/_/g, " ")) + (a.sentBy ? " — " + a.sentBy : "") + (alertDateLabel(a) ? " • " + alertDateLabel(a) : "") + (a.time ? " • " + a.time : ""))), !a.read && /*#__PURE__*/React.createElement(Badge, {
       color: T.red
     }, "New")));
   })()));
@@ -37996,7 +37996,7 @@ function SafetySection({
       fontSize: 11,
       color: T.textMuted
     }
-  }, a.type === "visitor" ? `${a.visitorName || ""} — ${a.purpose || "Meeting"} — Added by: ${a.addedBy || ""}${alertDateLabel(a) ? " • " + alertDateLabel(a) : ""}${a.time ? " • " + a.time : ""}` : a.type === "bus_stop_reached" ? `✅ Bus reached: ${a.stopName || ""}${alertDateLabel(a) ? " • " + alertDateLabel(a) : ""}${a.time ? " • " + a.time : ""}` : a.type === "bus_one_stop_away" ? `⏰ Bus at ${a.prevStopName || "previous stop"} — One stop away from ${a.stopName || "your stop"}!${alertDateLabel(a) ? " • " + alertDateLabel(a) : ""}${a.time ? " • " + a.time : ""}` : a.type.replace(/_/g, " ") + (a.sentBy ? " — " + a.sentBy : "") + (alertDateLabel(a) ? " • " + alertDateLabel(a) : "") + (a.time ? " • " + a.time : "")), a.busMapLink && /*#__PURE__*/React.createElement("a", {
+  }, a.type === "visitor" ? `${a.visitorName || ""} — ${a.purpose || "Meeting"} — Added by: ${a.addedBy || ""}${alertDateLabel(a) ? " • " + alertDateLabel(a) : ""}${a.time ? " • " + a.time : ""}` : a.type === "bus_stop_reached" ? `✅ Bus reached: ${a.stopName || ""}${alertDateLabel(a) ? " • " + alertDateLabel(a) : ""}${a.time ? " • " + a.time : ""}` : a.type === "bus_one_stop_away" ? `⏰ Bus at ${a.prevStopName || "previous stop"} — One stop away from ${a.stopName || "your stop"}!${alertDateLabel(a) ? " • " + alertDateLabel(a) : ""}${a.time ? " • " + a.time : ""}` : String(a.type || "Alert").replace(/_/g, " ") + (a.sentBy ? " — " + a.sentBy : "") + (alertDateLabel(a) ? " • " + alertDateLabel(a) : "") + (a.time ? " • " + a.time : "")), a.busMapLink && /*#__PURE__*/React.createElement("a", {
     href: a.busMapLink,
     target: "_blank",
     rel: "noopener noreferrer",
