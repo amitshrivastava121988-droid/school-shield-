@@ -51160,6 +51160,525 @@ function ExperienceCertificateSection({
     color: "#D97706"
   })));
 }
+
+/* ===== Certificate Library ===== */
+var SS_CERT_TEMPLATES = [{
+  id: "c1",
+  name: "Participation",
+  img: "cert-c1.jpg",
+  w: 744,
+  h: 492,
+  head: [238, 10, 564, 106],
+  nameY: 244,
+  cls: [448, 273],
+  date: [563, 456],
+  font: 24
+}, {
+  id: "c2",
+  name: "Attendance",
+  img: "cert-c2.jpg",
+  w: 729,
+  h: 531,
+  head: [212, 14, 542, 108],
+  nameY: 256,
+  cls: [432, 291],
+  date: [551, 503],
+  font: 24
+}, {
+  id: "c3",
+  name: "Achievement (Portrait)",
+  img: "cert-c3.jpg",
+  w: 802,
+  h: 1024,
+  head: [262, 20, 592, 214],
+  nameY: 500,
+  cls: [473, 553],
+  date: [570, 971],
+  font: 30
+}, {
+  id: "c4",
+  name: "Achievement",
+  img: "cert-c4.jpg",
+  w: 1536,
+  h: 1024,
+  head: [482, 30, 1078, 186],
+  nameY: 466,
+  cls: [840, 524],
+  date: [1092, 908],
+  font: 46
+}, {
+  id: "d1",
+  name: "Sports Winner",
+  title: "Sports Certificate",
+  body: "has shown outstanding sportsmanship and secured a winning position in the school sports event.",
+  cheer: "Champion!",
+  icon: "🏆",
+  c1: "#0B7A4B",
+  c2: "#E3F9E8"
+}, {
+  id: "d2",
+  name: "Merit",
+  title: "Certificate of Merit",
+  body: "has secured excellent marks and a place of merit in the annual examination.",
+  cheer: "Brilliant!",
+  icon: "🎓",
+  c1: "#1D3FA8",
+  c2: "#E6F0FF"
+}, {
+  id: "d3",
+  name: "Best Student",
+  title: "Best Student Award",
+  body: "has been chosen as the Best Student for discipline, sincerity and all-round performance.",
+  cheer: "Proud of You!",
+  icon: "🌟",
+  c1: "#8A2BB8",
+  c2: "#F5E9FF"
+}, {
+  id: "d4",
+  name: "Good Conduct",
+  title: "Good Conduct Certificate",
+  body: "has consistently shown respect, honesty and very good behaviour in school.",
+  cheer: "Well Done!",
+  icon: "🤝",
+  c1: "#0F6E8C",
+  c2: "#E2F8FD"
+}, {
+  id: "d5",
+  name: "Competition",
+  title: "Winner Certificate",
+  body: "has performed excellently and won a prize in the school competition.",
+  cheer: "Excellent!",
+  icon: "🥇",
+  c1: "#B45309",
+  c2: "#FFF4D6"
+}, {
+  id: "d6",
+  name: "Appreciation",
+  title: "Certificate of Appreciation",
+  body: "is appreciated for valuable effort and contribution to the school.",
+  cheer: "Thank You!",
+  icon: "💐",
+  c1: "#B4235A",
+  c2: "#FFE8F0"
+}, {
+  id: "d7",
+  name: "Star of the Month",
+  title: "Star of the Month",
+  body: "is our star of the month for hard work, punctuality and a positive attitude.",
+  cheer: "Keep Shining!",
+  icon: "⭐",
+  c1: "#2B2F77",
+  c2: "#ECEBFF"
+}, {
+  id: "d8",
+  name: "Annual Function",
+  title: "Annual Function Award",
+  body: "has delivered a wonderful performance in the school annual function.",
+  cheer: "Bravo!",
+  icon: "🎭",
+  c1: "#B91C1C",
+  c2: "#FFEDE5"
+}];
+function ssCertFit(g, text, x, y, maxW, size, weight, color) {
+  var s = size;
+  do {
+    g.font = weight + " " + s + "px Outfit, sans-serif";
+    s -= 1;
+  } while (s > 8 && g.measureText(text).width > maxW);
+  g.fillStyle = color;
+  g.textAlign = "center";
+  g.textBaseline = "alphabetic";
+  g.fillText(text, x, y);
+}
+function ssCertWrap(g, text, x, y, maxW, lh) {
+  var words = String(text || "").split(/\s+/),
+    line = "",
+    i;
+  for (i = 0; i < words.length; i++) {
+    var t = line ? line + " " + words[i] : words[i];
+    if (g.measureText(t).width > maxW && line) {
+      g.fillText(line, x, y);
+      y += lh;
+      line = words[i];
+    } else {
+      line = t;
+    }
+  }
+  if (line) g.fillText(line, x, y);
+  return y;
+}
+function ssCertBox(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function ssCertHeader(g, box, school, logo) {
+  var x = box[0],
+    y = box[1],
+    w = box[2] - box[0],
+    h = box[3] - box[1];
+  ssCertBox(g, x, y, w, h, h * 0.22);
+  g.fillStyle = "#ffffff";
+  g.fill();
+  var L = h * 0.46;
+  if (logo) {
+    var k = Math.min(L / logo.width, L / logo.height);
+    g.drawImage(logo, x + w / 2 - logo.width * k / 2, y + h * 0.05, logo.width * k, logo.height * k);
+  } else {
+    ssCertFit(g, "🏫", x + w / 2, y + h * 0.42, w, Math.round(L * 0.8), "400", "#000");
+  }
+  ssCertFit(g, school.name || "School Name", x + w / 2, y + h * 0.75, w * 0.94, Math.round(h * 0.24), "800", "#10246B");
+  ssCertFit(g, school.address || "", x + w / 2, y + h * 0.93, w * 0.94, Math.round(h * 0.13), "500", "#334155");
+}
+function ssCertDraw(canvas, tpl, d, school, bg, logo) {
+  var W = tpl.img ? tpl.w : 1536,
+    H = tpl.img ? tpl.h : 1080;
+  var scale = tpl.img ? Math.max(1, 1536 / Math.max(tpl.w, tpl.h)) : 1;
+  canvas.width = Math.round(W * scale);
+  canvas.height = Math.round(H * scale);
+  var g = canvas.getContext("2d");
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  var ink = "#10246B";
+  if (tpl.img) {
+    if (bg) g.drawImage(bg, 0, 0, W, H);
+    ssCertHeader(g, tpl.head, school, logo);
+    ssCertFit(g, d.name, W / 2, tpl.nameY, W * 0.45, tpl.font + 6, "800", ink);
+    ssCertFit(g, d.cls, tpl.cls[0], tpl.cls[1], W * 0.14, tpl.font, "700", ink);
+    ssCertFit(g, d.date, tpl.date[0], tpl.date[1], W * 0.13, Math.round(tpl.font * 0.75), "700", ink);
+    return;
+  }
+  var grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, tpl.c2);
+  grad.addColorStop(0.5, "#ffffff");
+  grad.addColorStop(1, tpl.c2);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, W, H);
+  g.globalAlpha = 0.14;
+  g.fillStyle = tpl.c1;
+  [[0, 0, 260], [W, 0, 200], [0, H, 200], [W, H, 260]].forEach(function (p) {
+    g.beginPath();
+    g.arc(p[0], p[1], p[2], 0, Math.PI * 2);
+    g.fill();
+  });
+  g.globalAlpha = 1;
+  ssCertBox(g, 26, 26, W - 52, H - 52, 40);
+  g.lineWidth = 16;
+  g.strokeStyle = tpl.c1;
+  g.stroke();
+  ssCertBox(g, 52, 52, W - 104, H - 104, 26);
+  g.lineWidth = 4;
+  g.strokeStyle = "#F5B301";
+  g.stroke();
+  ssCertHeader(g, [468, 72, 1068, 264], school, logo);
+  [[220, 230], [W - 220, 230]].forEach(function (p) {
+    ssCertFit(g, tpl.icon, p[0], p[1], 200, 130, "400", "#000");
+  });
+  ssCertBox(g, 268, 292, 1000, 108, 54);
+  g.fillStyle = tpl.c1;
+  g.fill();
+  ssCertFit(g, tpl.title, W / 2, 367, 940, 64, "800", "#ffffff");
+  ssCertFit(g, "This is to certify that", W / 2, 470, 900, 38, "600", ink);
+  ssCertFit(g, d.name, W / 2, 565, 1000, 68, "800", tpl.c1);
+  g.setLineDash([4, 12]);
+  g.lineWidth = 5;
+  g.strokeStyle = ink;
+  g.beginPath();
+  g.moveTo(400, 586);
+  g.lineTo(W - 400, 586);
+  g.stroke();
+  g.setLineDash([]);
+  ssCertFit(g, "of Class " + (d.cls || "________"), W / 2, 650, 800, 40, "700", ink);
+  g.font = "500 36px Outfit, sans-serif";
+  g.fillStyle = "#334155";
+  g.textAlign = "center";
+  ssCertWrap(g, d.body, W / 2, 722, 1040, 50);
+  ssCertFit(g, d.cheer, W / 2, 862, 600, 54, "800", "#C98A00");
+  g.lineWidth = 3;
+  g.strokeStyle = ink;
+  [[190, 510], [W - 510, W - 190]].forEach(function (p) {
+    g.beginPath();
+    g.moveTo(p[0], 952);
+    g.lineTo(p[1], 952);
+    g.stroke();
+  });
+  ssCertFit(g, "Principal", 350, 995, 300, 32, "700", ink);
+  ssCertFit(g, "Date : " + d.date, W - 350, 995, 320, 32, "700", ink);
+  ssCertFit(g, "🏅", W / 2, 990, 200, 96, "400", "#000");
+}
+function ssCertLoad(src, done) {
+  if (!src || !/^(data:|https?:|cert-)/.test(src)) {
+    done(null);
+    return;
+  }
+  var im = new Image();
+  if (/^https?:/.test(src)) im.crossOrigin = "anonymous";
+  im.onload = function () {
+    done(im);
+  };
+  im.onerror = function () {
+    done(null);
+  };
+  im.src = src;
+}
+function CertificateLibrarySection({
+  ctx
+}) {
+  var school = ctx.currentSchool || {};
+  var sid = school.id || ctx.loggedInUser && ctx.loggedInUser.schoolId || null;
+  var students = (ctx.students || []).filter(function (s) {
+    return sid && s.schoolId && sameId(s.schoolId, sid);
+  });
+  var st1 = React.useState(null),
+    tpl = st1[0],
+    setTpl = st1[1];
+  var st2 = React.useState({
+      name: "",
+      cls: "",
+      date: new Date().toLocaleDateString("en-GB"),
+      body: "",
+      cheer: ""
+    }),
+    d = st2[0],
+    setD = st2[1];
+  var st3 = React.useState(""),
+    q = st3[0],
+    setQ = st3[1];
+  var ref = React.useRef(null);
+  var set = function (k, v) {
+    setD(function (p) {
+      var n = Object.assign({}, p);
+      n[k] = v;
+      return n;
+    });
+  };
+  React.useEffect(function () {
+    if (!tpl) return;
+    var live = true;
+    ssCertLoad(tpl.img, function (bg) {
+      if (tpl.img && !bg) {
+        ctx.toast("Certificate design could not load. Check that the cert-c images are uploaded.", "error");
+      }
+      ssCertLoad(school.logo, function (logo) {
+        var fonts = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+        fonts.then(function () {
+          if (live && ref.current) ssCertDraw(ref.current, tpl, d, school, bg, logo);
+        });
+      });
+    });
+    return function () {
+      live = false;
+    };
+  }, [tpl, d, school.name, school.address, school.logo]);
+  var choose = function (t) {
+    setTpl(t);
+    set("body", t.body || "");
+    set("cheer", t.cheer || "");
+  };
+  var fileName = function () {
+    return "certificate-" + (d.name || "student").replace(/[^a-zA-Z0-9]+/g, "-") + ".png";
+  };
+  var getUrl = function () {
+    try {
+      return ref.current.toDataURL("image/png");
+    } catch (e) {
+      ctx.toast("Could not export this certificate (school logo link is blocked).", "error");
+      return "";
+    }
+  };
+  var download = function () {
+    var u = getUrl();
+    if (!u) return;
+    var a = document.createElement("a");
+    a.href = u;
+    a.download = fileName();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  var print = function () {
+    var u = getUrl();
+    if (!u) return;
+    var w = window.open("", "_blank");
+    if (!w) {
+      ctx.toast("Please allow pop-ups to print.", "error");
+      return;
+    }
+    var land = ref.current.width >= ref.current.height;
+    w.document.write("<html><head><title>Certificate</title><style>@page{size:A4 " + (land ? "landscape" : "portrait") + ";margin:6mm}body{margin:0;text-align:center}img{max-width:100%;max-height:96vh}</style></head><body><img src='" + u + "' onload='window.print()'/></body></html>");
+    w.document.close();
+  };
+  var input = {
+    width: "100%",
+    background: T.surface,
+    color: T.text,
+    border: "1px solid " + T.border,
+    borderRadius: 8,
+    padding: "10px",
+    fontSize: 13,
+    marginBottom: 8,
+    fontFamily: "Outfit,sans-serif"
+  };
+  var btn = {
+    background: T.accent,
+    color: "#fff",
+    border: "none",
+    borderRadius: 8,
+    padding: "10px 16px",
+    fontWeight: 700,
+    fontSize: 13,
+    cursor: "pointer"
+  };
+  if (!tpl) {
+    return /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fill,minmax(140px,1fr))",
+        gap: 10
+      }
+    }, SS_CERT_TEMPLATES.map(function (t) {
+      var pick = function () {
+        choose(t);
+      };
+      return /*#__PURE__*/React.createElement("div", {
+        key: t.id,
+        onClick: pick,
+        style: {
+          cursor: "pointer",
+          background: T.card,
+          border: "1px solid " + T.border,
+          borderRadius: 12,
+          padding: 8,
+          textAlign: "center"
+        }
+      }, t.img ? /*#__PURE__*/React.createElement("img", {
+        src: t.img,
+        alt: t.name,
+        loading: "lazy",
+        style: {
+          width: "100%",
+          height: 100,
+          objectFit: "contain"
+        }
+      }) : /*#__PURE__*/React.createElement("div", {
+        style: {
+          height: 100,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 44,
+          borderRadius: 8,
+          border: "3px solid " + t.c1,
+          background: t.c2
+        }
+      }, t.icon), /*#__PURE__*/React.createElement("p", {
+        style: {
+          fontSize: 12,
+          fontWeight: 700,
+          color: T.text,
+          marginTop: 6
+        }
+      }, t.name));
+    }));
+  }
+  var query = q.trim().toLowerCase();
+  var found = query ? students.filter(function (s) {
+    return String(s.name || "").toLowerCase().indexOf(query) >= 0 || String(s.rollNo || "").toLowerCase().indexOf(query) >= 0;
+  }).slice(0, 6) : [];
+  var back = function () {
+    setTpl(null);
+  };
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("button", {
+    onClick: back,
+    style: Object.assign({}, btn, {
+      marginBottom: 10
+    })
+  }, "← All designs"), /*#__PURE__*/React.createElement("input", {
+    style: input,
+    placeholder: "Search student by name or roll no",
+    value: q,
+    onChange: function (e) {
+      setQ(e.target.value);
+    }
+  }), found.map(function (s) {
+    var pick = function () {
+      set("name", s.name || "");
+      set("cls", String(s.class || "").replace(/^class\s+/i, ""));
+      setQ("");
+    };
+    return /*#__PURE__*/React.createElement("div", {
+      key: s.id,
+      onClick: pick,
+      style: {
+        padding: "8px 10px",
+        cursor: "pointer",
+        color: T.text,
+        fontSize: 13,
+        borderBottom: "1px solid " + T.border
+      }
+    }, s.name, " · ", s.class, " · ", s.rollNo);
+  }), /*#__PURE__*/React.createElement("input", {
+    style: input,
+    placeholder: "Student name",
+    value: d.name,
+    onChange: function (e) {
+      set("name", e.target.value);
+    }
+  }), /*#__PURE__*/React.createElement("input", {
+    style: input,
+    placeholder: "Class",
+    value: d.cls,
+    onChange: function (e) {
+      set("cls", e.target.value);
+    }
+  }), /*#__PURE__*/React.createElement("input", {
+    style: input,
+    placeholder: "Date",
+    value: d.date,
+    onChange: function (e) {
+      set("date", e.target.value);
+    }
+  }), !tpl.img && /*#__PURE__*/React.createElement("textarea", {
+    style: input,
+    rows: 3,
+    value: d.body,
+    onChange: function (e) {
+      set("body", e.target.value);
+    }
+  }), !tpl.img && /*#__PURE__*/React.createElement("input", {
+    style: input,
+    value: d.cheer,
+    onChange: function (e) {
+      set("cheer", e.target.value);
+    }
+  }), /*#__PURE__*/React.createElement("canvas", {
+    ref: ref,
+    style: {
+      width: "100%",
+      maxWidth: 700,
+      height: "auto",
+      display: "block",
+      margin: "6px auto 12px",
+      background: "#fff",
+      borderRadius: 8
+    }
+  }), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 10,
+      flexWrap: "wrap"
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: download,
+    style: btn
+  }, "Download"), /*#__PURE__*/React.createElement("button", {
+    onClick: print,
+    style: btn
+  }, "Print")));
+}
 function LettersCertificatesSection({
   ctx,
   defaultTab = "tc"
@@ -51231,6 +51750,11 @@ function LettersCertificatesSection({
   const canHRLetters = ["principal", "founder", "superadmin", "vice_principal"].includes(role);
   const canCerts = ["principal", "founder", "superadmin", "vice_principal", "accountant", "reception", "coordinator"].includes(role); // teacher removed
   const TABS = [...(canCerts ? [{
+    key: "lib",
+    icon: "🎨",
+    label: "Library",
+    color: "#7C3AED"
+  }] : []), ...(canCerts ? [{
     key: "tc",
     icon: "📜",
     label: "Transfer",
@@ -51530,6 +52054,8 @@ function LettersCertificatesSection({
       borderRadius: 2
     }
   })), activeTab === "tc" && /*#__PURE__*/React.createElement(TransferCertificateSection, {
+    ctx: ctx
+  }), activeTab === "lib" && /*#__PURE__*/React.createElement(CertificateLibrarySection, {
     ctx: ctx
   }), activeTab === "cc" && /*#__PURE__*/React.createElement(CharacterCertificateSection, {
     ctx: ctx
