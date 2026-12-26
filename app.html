@@ -101371,7 +101371,7 @@ function ProgressReportModal(props) {
       fontSize: 12,
       cursor: "pointer"
     }
-  }, "X"))), /*#__PURE__*/React.createElement("div", {
+  }, "X"))), /*#__PURE__*/React.createElement("style", null, "@media (max-width:520px){#pr-print-area{padding:6px!important}#pr-print-area>div{padding:6px!important}#pr-print-area .pr-marks{table-layout:fixed}#pr-print-area .pr-marks th,#pr-print-area .pr-marks td{padding:6px 2px!important;font-size:10px!important;overflow-wrap:anywhere}#pr-print-area .pr-marks th{font-size:9px!important}#pr-print-area .pr-marks th:first-child{width:32%}#pr-print-area .pr-marks th:first-child,#pr-print-area .pr-marks td:first-child{padding-left:5px!important}#pr-print-area .pr-info{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;column-gap:8px!important;padding:8px!important;overflow-wrap:anywhere}#pr-print-area .pr-two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:5px!important}#pr-print-area .pr-two td{padding:5px 3px!important;font-size:10px!important}}"), /*#__PURE__*/React.createElement("div", {
     id: "pr-print-area",
     style: {
       padding: "20px",
@@ -101441,6 +101441,7 @@ function ProgressReportModal(props) {
       marginTop: 3
     }
   }, "Session: 2025-26")), /*#__PURE__*/React.createElement("div", {
+    className: "pr-info",
     style: {
       display: "grid",
       gridTemplateColumns: "1fr 1fr",
@@ -101476,6 +101477,7 @@ function ProgressReportModal(props) {
       margin: "2px 0"
     }
   }, /*#__PURE__*/React.createElement("b", null, "DOB:"), " ", student.dob || "--")), /*#__PURE__*/React.createElement("table", {
+    className: "pr-marks",
     style: {
       width: "100%",
       borderCollapse: "collapse",
@@ -101590,6 +101592,7 @@ function ProgressReportModal(props) {
       color: overallColor
     }
   }, overallGrade)))), /*#__PURE__*/React.createElement("div", {
+    className: "pr-two",
     style: {
       display: "grid",
       gridTemplateColumns: "1fr 1fr",
