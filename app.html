@@ -53,6 +53,27 @@ RULE 12: Single HTML file only — no external JS/CSS files
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>SchoolShield — School Management Platform</title>
 <!-- BUILD VERSION: 2026-07-19-v19 (PWA: proper manifest.json + branded icons added, replacing inline emoji-only manifest — needed for Play Store packaging via PWABuilder) — check this line to confirm you're on the latest file -->
+<style>.ss-fee-btn{background:#1a2a6c!important;color:#fff!important;font-size:18px!important;opacity:1!important;}</style>
+<script>
+// Ctrl "-" se layout chhota ho, font ka size screen par same rahe (desktop only)
+(function(){
+var userScale = 1, desktop = window.matchMedia("(pointer:fine)").matches;
+var css = "";
+for (var n=6;n<=48;n++) css += '[style*="font-size: '+n+'px"]{font-size:calc('+n+'px * var(--fz,1))!important;}';
+css += 'body{font-size:calc(16px * var(--fz,1));}';
+css += '@media(min-width:768px){body{font-size:calc(22px * var(--fz,1))!important;}}@media(min-width:1024px){body{font-size:calc(24px * var(--fz,1))!important;}}';
+function apply(){
+var z = desktop && window.outerWidth ? window.innerWidth / window.outerWidth : 1; // 1 se bada = zoom out
+z = z > 1.05 ? Math.min(z, 3) : 1;
+document.documentElement.style.setProperty("--fz", (z * userScale).toFixed(2));
+}
+window.ssSetFontScale = function(v){ userScale = Number(v) || 1; apply(); };
+document.addEventListener("DOMContentLoaded", function(){
+var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st); apply();
+});
+window.addEventListener("resize", apply);
+})();
+</script>
 <meta name="ss-build-version" content="2026-07-19-v1" />
 <script>
 (function() {
@@ -1022,7 +1043,7 @@ document.head.appendChild(earlyHideStyle);
     if (Array.isArray(arr)) arr.forEach(function (x) {
       var k = typeof x === 'string' ? x : (x && x.key); if (!k) return;
       var md = typeof x === 'string' ? 'edit' : ((x && x.mode) || 'edit');
-      m[k] = (md === 'view' || md === 'edit') ? md : 'edit';
+      m[k] = (md === 'view' || md === 'edit' || md === 'off') ? md : 'edit';
     });
     return m;
   }
@@ -3268,11 +3289,20 @@ const SS_ROLE_BASE_KEYS = {
 };
 // persisted data key -> permission section key
 const SS_PERSIST_PERM = {
+  notices: "alertsnotices",
+  attendanceLogs: "unifiedcalendar",
+  schoolEvents: "unifiedcalendar",
+  remarks: "exams",
+  progressReports: "exams",
+  polls: "feedback",
+  principalFeedbacks: "feedback",
+  schoolRatings: "feedback",
   students: "students",
   teachers: "teachers",
   fees: "fees",
   feeStructure: "fees",
   feeDeleteRequests: "fees",
+  feeStructureRequests: "fees",
   collegeDiscounts: "fees",
   expenses: "expenses",
   timetable: "timetable",
@@ -3306,6 +3336,13 @@ const SS_PERSIST_PERM = {
 };
 // screen (route) -> permission section key
 const SS_ROUTE_PERM = {
+  alertsnotices: "alertsnotices",
+  noticeboard: "alertsnotices",
+  notices: "alertsnotices",
+  unifiedcalendar: "unifiedcalendar",
+  reachedhome: "reachedhome",
+  staffpanic: "staffpanic",
+  healthcheckin: "healthcheckin",
   students: "students",
   teachers: "teachers",
   leaves: "leaves",
@@ -3344,6 +3381,26 @@ const SS_ROUTE_PERM = {
   employees: "employees",
   staffdirectory: "staffdirectory"
 };
+// Teacher ko bina set kiye sirf ye milta hai; baaki sab OFF
+const SS_TEACHER_DEFAULTS = {
+  dashboard: "edit",
+  teachers: "view",
+  transport: "view",
+  students: "view",
+  unifiedcalendar: "edit",
+  homework: "edit",
+  exams: "edit",
+  syllabus: "edit",
+  leaves: "edit",
+  timetable: "view",
+  alertsnotices: "view",
+  schoolpage: "view",
+  gallery: "view",
+  activities: "view",
+  reachedhome: "edit",
+  staffpanic: "edit",
+  healthcheckin: "edit"
+};
 function ssMyPerms(u) {
   if (!u) return [];
   var f = SS_ROLE_PERM_FIELD[u.role];
@@ -3358,7 +3415,16 @@ function ssEffectivePermMode(env, key) {
   var base = SS_ROLE_BASE_KEYS[role];
   if (base && base.indexOf(key) >= 0) return "edit";
   var m = getPermMode(env.perms || [], key);
-  if (role === "teacher") return m === "off" ? "edit" : m; // teachers: only explicit entries restrict
+  if (role === "teacher") {
+    var has = (env.perms || []).some(function (x) {
+      return (typeof x === "string" ? x : x.key) === key;
+    });
+    return has ? m : SS_TEACHER_DEFAULTS[key] || "off";
+  }
+  // an explicit "off" wins over the role default
+  if ((env.perms || []).some(function (x) {
+    return x && x.key === key && x.mode === "off";
+  })) return "off";
   if (m !== "off") return m;
   var d = EMPLOYEE_DEFAULT_SECTIONS.find(function (x) {
     return x.key === key;
@@ -3570,7 +3636,9 @@ function generateAndShareReportPDF(opts) {
 }
 function extractPermKeys(perms) {
   if (!Array.isArray(perms)) return [];
-  return perms.map(function (p) {
+  return perms.filter(function (p) {
+    return !(p && p.mode === "off");
+  }).map(function (p) {
     return typeof p === "string" ? p : p.key;
   }).filter(Boolean);
 }
@@ -5980,8 +6048,7 @@ function App() {
   var [displaySettings, setDisplaySettingsState] = useState(DEFAULT_DISPLAY_SETTINGS);
   var [showDisplaySettings, setShowDisplaySettings] = useState(false);
   var applyDisplaySettings = function (settings) {
-    var scale = settings.fontScale || 1;
-    document.body.style.zoom = scale;
+    if (window.ssSetFontScale) window.ssSetFontScale(settings.fontScale || 1);
     document.body.style.webkitTextSizeAdjust = "none";
   };
   var getDisplaySettingsPath = function (user, schoolId) {
@@ -6423,6 +6490,7 @@ function App() {
   const [fees, setFees] = usePersist("fees", initFees);
   const [feeDeleteRequests, setFeeDeleteRequests] = usePersist("feeDeleteRequests", []);
   const [feeStructure, setFeeStructure] = usePersist("feeStructure", []);
+  const [feeStructureRequests, setFeeStructureRequests] = usePersist("feeStructureRequests", []);
   const [expenses, setExpenses] = usePersist("expenses", [{
     id: 1,
     schoolId: 1,
@@ -7121,6 +7189,8 @@ input, select, textarea { font-family: 'Outfit', sans-serif; }
     });
   }
   const ctx = {
+    feeStructureRequests,
+    setFeeStructureRequests,
     houseNames,
     setHouseNames,
     saveHouseNames,
@@ -8225,8 +8295,8 @@ function CollegeFeeStructureSection({
   const mySchoolId = currentSchool && currentSchool.id || loggedInUser && loggedInUser.schoolId || null;
   const CLASSES = classNames || ["Semester 1", "Semester 2", "Semester 3", "Semester 4", "Semester 5", "Semester 6", "Semester 7", "Semester 8"];
   const canEdit = ["principal", "founder", "superadmin", "vice_principal", "coordinator", "accountant"].includes(role);
-  const curYear = new Date().getFullYear();
-  const session = curYear + "-" + String(curYear + 1).slice(2);
+  const curYear = ssStartYear();
+  const session = ssSession();
   const myStructures = (feeStructure || []).filter(function (fs) {
     return !fs.schoolId || sameId(fs.schoolId, mySchoolId);
   });
@@ -8329,6 +8399,11 @@ function CollegeFeeStructureSection({
       }),
       total: getTotal(form.items)
     };
+    if (!ssStructureAllowed(ctx, "save", record)) {
+      setShowForm(false);
+      setEditItem(null);
+      return;
+    }
     setFeeStructure(function (p) {
       var updated = editItem ? (p || []).map(function (fs) {
         return fs.id === editItem.id ? record : fs;
@@ -8346,6 +8421,8 @@ function CollegeFeeStructureSection({
   };
   const deleteStructure = function (id) {
     if (!window.confirm(cpl(ctx, "deleteRecordConfirm"))) return;
+    const gone = (ctx.feeStructure || []).find(f => f.id === id);
+    if (!gone || !ssStructureAllowed(ctx, "delete", gone)) return;
     setFeeStructure(function (p) {
       var updated = (p || []).filter(function (fs) {
         return fs.id !== id;
@@ -8361,7 +8438,9 @@ function CollegeFeeStructureSection({
   };
   return /*#__PURE__*/React.createElement("div", {
     className: "fadeUp"
-  }, /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement(FeeStructureApprovals, {
+    ctx: ctx
+  }), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       justifyContent: "space-between",
@@ -10469,6 +10548,29 @@ function CollegePortal({
       break;
     }
   }
+  window.__ssPermEnv = {
+    role: role,
+    perms: ssMyPerms(loggedInUser)
+  };
+  var _cAlias = {
+    attendance: "unifiedcalendar",
+    professors: "teachers",
+    results: "exams",
+    institutionprofile: "schoolpage"
+  };
+  var _cKey = SS_ROUTE_PERM[_cAlias[tab] || tab];
+  var _cMode = _cKey ? ssEffectivePermMode(window.__ssPermEnv, _cKey) : "edit";
+  if (_cMode === "off") content = /*#__PURE__*/React.createElement("p", {
+    style: {
+      textAlign: "center",
+      padding: 40,
+      color: T.text,
+      fontSize: 18,
+      fontWeight: 800
+    }
+  }, "🚫 Access Denied");else if (_cMode === "view") content = /*#__PURE__*/React.createElement(ViewOnlyShell, {
+    key: tab
+  }, content);
   return /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
@@ -13116,6 +13218,16 @@ function resolveNavItemsWithVacancies(role, loggedInUser) {
       label: "Vacancies"
     }]);
   }
+  if (role && ["principal", "founder", "superadmin", "parent", "student"].indexOf(role) === -1) {
+    var env = {
+      role: role,
+      perms: ssMyPerms(loggedInUser)
+    };
+    items = items.filter(function (it) {
+      var pk = SS_ROUTE_PERM[it.key];
+      return !pk || ssEffectivePermMode(env, pk) !== "off";
+    });
+  }
   return items;
 }
 function DisplaySettingsModal({
@@ -13125,46 +13237,76 @@ function DisplaySettingsModal({
   onClose,
   T
 }) {
+  var startIcon = Number(displaySettings.iconSize) || {
+    small: 26,
+    medium: 34,
+    large: 44
+  }[displaySettings.iconSize] || 34;
+  var startFont = Number(displaySettings.fontScale) || 1;
   var [localSettings, setLocalSettings] = React.useState({
-    fontScale: displaySettings.fontScale || 1,
-    iconSize: displaySettings.iconSize || "medium"
+    fontScale: startFont,
+    iconSize: startIcon
   });
+  // live preview; bina save band karne par purana size wapas
+  var savedRef = React.useRef(startFont);
+  React.useEffect(function () {
+    if (window.ssSetFontScale) window.ssSetFontScale(localSettings.fontScale);
+  }, [localSettings.fontScale]);
+  React.useEffect(function () {
+    return function () {
+      if (window.ssSetFontScale) window.ssSetFontScale(savedRef.current);
+    };
+  }, []);
   var [confirmType, setConfirmType] = React.useState(null);
-  var fontOptions = [{
-    val: 0.85,
-    label: "Small",
-    icon: "A",
-    size: 11
-  }, {
-    val: 1,
-    label: "Default",
-    icon: "A",
-    size: 14
-  }, {
-    val: 1.15,
-    label: "Large",
-    icon: "A",
-    size: 17
-  }, {
-    val: 1.3,
-    label: "X-Large",
-    icon: "A",
-    size: 20
-  }];
-  var iconOptions = [{
-    val: "small",
-    label: "Small",
-    size: 26
-  }, {
-    val: "medium",
-    label: "Medium",
-    size: 34
-  }, {
-    val: "large",
-    label: "Large",
-    size: 44
-  }];
-  var changed = localSettings.fontScale !== displaySettings.fontScale || localSettings.iconSize !== displaySettings.iconSize;
+  var changed = localSettings.fontScale !== startFont || localSettings.iconSize !== startIcon;
+  var step = function (key, delta, min, max) {
+    setLocalSettings(function (p) {
+      var v = Math.round((p[key] + delta) * 100) / 100;
+      return Object.assign({}, p, {
+        [key]: Math.min(max, Math.max(min, v))
+      });
+    });
+  };
+  var stepper = function (key, delta, min, max, label) {
+    var btn = function (sign, off) {
+      return /*#__PURE__*/React.createElement("button", {
+        disabled: off,
+        onClick: function () {
+          step(key, sign * delta, min, max);
+        },
+        style: {
+          width: 56,
+          height: 48,
+          borderRadius: 12,
+          border: "none",
+          background: "#4F8EF7",
+          color: "#fff",
+          fontSize: 26,
+          fontWeight: 800,
+          cursor: off ? "default" : "pointer",
+          opacity: off ? 0.4 : 1
+        }
+      }, sign < 0 ? "−" : "+");
+    };
+    return /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        background: T.surface,
+        border: "1px solid " + T.border,
+        borderRadius: 14,
+        padding: 10,
+        marginBottom: 14
+      }
+    }, btn(-1, localSettings[key] <= min), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 16,
+        fontWeight: 800,
+        color: T.text
+      }
+    }, label), btn(1, localSettings[key] >= max));
+  };
   if (confirmType) {
     return /*#__PURE__*/React.createElement("div", {
       style: {
@@ -13197,14 +13339,14 @@ function DisplaySettingsModal({
         marginBottom: 8,
         textAlign: "center"
       }
-    }, confirmType === "save" ? "💾 Settings Save Karo?" : "🔄 Default Settings Reset Karo?"), /*#__PURE__*/React.createElement("p", {
+    }, confirmType === "save" ? "💾 Save settings?" : "🔄 Reset to default settings?"), /*#__PURE__*/React.createElement("p", {
       style: {
         fontSize: 12,
         color: T.textMuted,
         textAlign: "center",
         marginBottom: 20
       }
-    }, confirmType === "save" ? "Yeh settings aapke account se link hongi — kisi bhi device pe same dikhegi." : "Sabhi display settings original default par wapas aa jaengi."), /*#__PURE__*/React.createElement("div", {
+    }, confirmType === "save" ? "These settings will be linked to your account and will look the same on any device." : "All display settings will return to their original defaults."), /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
         gap: 10
@@ -13228,8 +13370,10 @@ function DisplaySettingsModal({
     }, "Cancel"), /*#__PURE__*/React.createElement("button", {
       onClick: function () {
         if (confirmType === "save") {
+          savedRef.current = localSettings.fontScale;
           onSave(localSettings);
         } else {
+          savedRef.current = 1;
           onReset();
         }
         setConfirmType(null);
@@ -13269,6 +13413,8 @@ function DisplaySettingsModal({
       padding: "20px 18px 32px",
       width: "100%",
       maxWidth: 480,
+      maxHeight: "92vh",
+      overflowY: "auto",
       border: "1px solid " + T.border
     }
   }, /*#__PURE__*/React.createElement("div", {
@@ -13304,103 +13450,28 @@ function DisplaySettingsModal({
       borderRadius: 8,
       padding: "8px 12px"
     }
-  }, "🔒 Yeh settings aapke account se save hongi — login karein kisi bhi device pe, same settings milegi."), /*#__PURE__*/React.createElement("p", {
+  }, "🔒 These settings are saved to your account. Log in on any device to get the same settings."), /*#__PURE__*/React.createElement("p", {
     style: {
       fontSize: 12,
       fontWeight: 700,
       color: T.accent,
       marginBottom: 10
     }
-  }, "🔤 Font Size"), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: "grid",
-      gridTemplateColumns: "1fr 1fr 1fr 1fr",
-      gap: 8,
-      marginBottom: 20
-    }
-  }, fontOptions.map(function (f) {
-    var active = localSettings.fontScale === f.val;
-    return /*#__PURE__*/React.createElement("button", {
-      key: f.val,
-      onClick: function () {
-        setLocalSettings(function (p) {
-          return Object.assign({}, p, {
-            fontScale: f.val
-          });
-        });
-      },
-      style: {
-        padding: "10px 4px",
-        borderRadius: 10,
-        border: "2px solid " + (active ? "#4F8EF7" : T.border),
-        background: active ? "#4F8EF714" : T.surface,
-        cursor: "pointer",
-        textAlign: "center",
-        fontFamily: "Outfit,sans-serif"
-      }
-    }, /*#__PURE__*/React.createElement("span", {
-      style: {
-        fontSize: f.size,
-        fontWeight: 800,
-        color: active ? "#4F8EF7" : T.text,
-        display: "block",
-        lineHeight: 1.2
-      }
-    }, f.icon), /*#__PURE__*/React.createElement("span", {
-      style: {
-        fontSize: 9,
-        color: active ? "#4F8EF7" : T.textMuted,
-        fontWeight: 700
-      }
-    }, f.label));
-  })), /*#__PURE__*/React.createElement("p", {
+  }, "🔤 Font Size"), stepper("fontScale", 0.1, 0.8, 2, Math.round(localSettings.fontScale * 100) + "%"), /*#__PURE__*/React.createElement("p", {
     style: {
       fontSize: 12,
       fontWeight: 700,
       color: T.accent,
       marginBottom: 10
     }
-  }, "🔲 Icon Size"), /*#__PURE__*/React.createElement("div", {
+  }, "🔲 Icon Size"), stepper("iconSize", 4, 18, 78, Math.round(localSettings.iconSize / 34 * 100) + "%"), /*#__PURE__*/React.createElement("div", {
     style: {
-      display: "grid",
-      gridTemplateColumns: "1fr 1fr 1fr",
-      gap: 8,
-      marginBottom: 24
+      textAlign: "center",
+      fontSize: localSettings.iconSize,
+      lineHeight: 1.2,
+      marginBottom: 16
     }
-  }, iconOptions.map(function (ic) {
-    var active = localSettings.iconSize === ic.val;
-    return /*#__PURE__*/React.createElement("button", {
-      key: ic.val,
-      onClick: function () {
-        setLocalSettings(function (p) {
-          return Object.assign({}, p, {
-            iconSize: ic.val
-          });
-        });
-      },
-      style: {
-        padding: "12px 4px",
-        borderRadius: 10,
-        border: "2px solid " + (active ? "#A78BFA" : T.border),
-        background: active ? "#A78BFA14" : T.surface,
-        cursor: "pointer",
-        textAlign: "center",
-        fontFamily: "Outfit,sans-serif"
-      }
-    }, /*#__PURE__*/React.createElement("span", {
-      style: {
-        fontSize: ic.size,
-        display: "block",
-        lineHeight: 1.2
-      }
-    }, "🏠"), /*#__PURE__*/React.createElement("span", {
-      style: {
-        fontSize: 9,
-        color: active ? "#A78BFA" : T.textMuted,
-        fontWeight: 700
-      }
-    }, ic.label));
-  })), /*#__PURE__*/React.createElement("div", {
+  }, "🏠"), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: 10
@@ -13483,7 +13554,8 @@ function NavGrid({
     medium: 34,
     large: 44
   };
-  var iconSizePx = iconSizeMap[displaySettings && displaySettings.iconSize || "medium"] || 34;
+  var iconSizeRaw = displaySettings && displaySettings.iconSize || "medium";
+  var iconSizePx = Number(iconSizeRaw) || iconSizeMap[iconSizeRaw] || 34;
   const [editMode, setEditMode] = React.useState(false);
   const [showDispSettings, setShowDispSettings] = React.useState(false);
   const [dragging, setDragging] = React.useState(null);
@@ -13836,7 +13908,7 @@ function NavGrid({
     style: {
       flex: 1,
       display: "grid",
-      gridTemplateColumns: "repeat(auto-fill, minmax(90px, 1fr))",
+      gridTemplateColumns: "repeat(auto-fill, minmax(" + Math.max(90, iconSizePx + 56) + "px, 1fr))",
       gap: 10,
       padding: "14px 14px",
       alignContent: "start",
@@ -19949,8 +20021,9 @@ function StudentsSection({
     students: students,
     loggedInUser: loggedInUser,
     onSave: d => {
-      setFees(p => [...p, d]);
-      toast("💳 Fee added ✓", "success");
+      const ok = ssAddFee(d, fees, setFees, feeStructure, students);
+      if (ok) toast("💳 Fee added ✓", "success");
+      return ok;
     },
     onClose: () => setModal(null),
     defaultStudent: s.name
@@ -20952,7 +21025,10 @@ function StudentsSection({
     })),
     color: "#D946EF",
     small: true
-  }, "🚗 Pickup"), (["principal", "founder", "accountant"].includes(role) || hasPermAccess(_smp, "fees")) && fees && function () {
+  }, "🚗 Pickup"), ssEffectivePermMode({
+    role: role,
+    perms: ssMyPerms(loggedInUser)
+  }, "fees") !== "off" && fees && function () {
     var sFees2 = (fees || []).filter(function (f) {
       return f.studentName === s.name && !f.isDiscount;
     });
@@ -24026,28 +24102,19 @@ function TeacherForm({
     var p = teacherPerms.find(function (x) {
       return (typeof x === "string" ? x : x.key) === key;
     });
-    if (!p) return "off";
+    if (!p) return SS_TEACHER_DEFAULTS[key] || "off";
     return typeof p === "string" ? "edit" : p.mode || "edit";
   };
   var toggleTP = function (key) {
+    var cur = getTPMode(key);
+    var next = cur === "off" ? "view" : cur === "view" ? "edit" : "off";
     setTeacherPerms(function (prev) {
-      var ex = prev.find(function (x) {
-        return (typeof x === "string" ? x : x.key) === key;
-      });
-      if (!ex) return [...prev, {
-        key: key,
-        mode: "view"
-      }];
-      var m = typeof ex === "string" ? "edit" : ex.mode || "edit";
-      if (m === "view") return prev.map(function (x) {
-        return (typeof x === "string" ? x : x.key) === key ? {
-          key: key,
-          mode: "edit"
-        } : x;
-      });
       return prev.filter(function (x) {
         return (typeof x === "string" ? x : x.key) !== key;
-      });
+      }).concat([{
+        key: key,
+        mode: next
+      }]);
     });
   };
   const photoRef = useRef(null);
@@ -24628,7 +24695,7 @@ function TeacherForm({
       gap: 6
     }
   }, ALL_PERM_SECTIONS.filter(function (s) {
-    return ["students", "fees", "expenses", "exams", "library", "disciplinereport", "homework", "syllabus", "timetable", "gallery", "letterscerts", "accounts", "employees", "inventory", "onlineclasses", "meetingmanager", "visitors", "transport", "canteen", "feedback", "classsettings", "webcam", "tripmanagement", "allpickup", "staffdirectory"].includes(s.key);
+    return ["students", "fees", "expenses", "exams", "library", "disciplinereport", "homework", "syllabus", "timetable", "gallery", "letterscerts", "accounts", "employees", "inventory", "onlineclasses", "meetingmanager", "visitors", "transport", "canteen", "feedback", "classsettings", "webcam", "tripmanagement", "allpickup", "staffdirectory", "unifiedcalendar", "alertsnotices", "leaves", "schoolpage", "gallery", "activities", "healthgrowth", "sports"].includes(s.key);
   }).map(function (sec) {
     var mode = getTPMode(sec.key);
     var bg = mode === "edit" ? "#0ECB8120" : mode === "view" ? "#4F8EF720" : T.surface;
@@ -26558,8 +26625,8 @@ function FeeStructureSection({
   const CLASSES = classNames || ["KG", "Class 1", "Class 2", "Class 3", "Class 4", "Class 5"];
   const _fsmp = (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.vpPermissions) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.staffPermissions) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.receptionPermissions) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.accountantPermissions) || [];
   const canEdit = ["principal", "founder", "superadmin"].includes(role) || ["accountant", "vice_principal"].includes(role) && hasPermEdit(_fsmp, "fees") || hasPermEdit(_fsmp, "fees");
-  const curYear = new Date().getFullYear();
-  const session = `${curYear}-${String(curYear + 1).slice(2)}`;
+  const curYear = ssStartYear();
+  const session = ssSession();
   const myStructures = (feeStructure || []).filter(fs => !fs.schoolId || sameId(fs.schoolId, mySchoolId));
   const [showForm, setShowForm] = React.useState(false);
   const [editItem, setEditItem] = React.useState(null);
@@ -26635,6 +26702,11 @@ function FeeStructureSection({
       })),
       total: getTotal(form.items)
     };
+    if (!ssStructureAllowed(ctx, "save", record)) {
+      setShowForm(false);
+      setEditItem(null);
+      return;
+    }
     setFeeStructure(p => {
       const updated = editItem ? p.map(fs => fs.id === editItem.id ? record : fs) : [...(p || []), record];
       if (window.firebaseReady && window.currentSchoolId) try {
@@ -26648,6 +26720,8 @@ function FeeStructureSection({
   };
   const deleteStructure = id => {
     if (!window.confirm("Delete this record?")) return;
+    const gone = (ctx.feeStructure || []).find(f => f.id === id);
+    if (!gone || !ssStructureAllowed(ctx, "delete", gone)) return;
     setFeeStructure(p => {
       const updated = p.filter(fs => fs.id !== id);
       if (window.firebaseReady && window.currentSchoolId) try {
@@ -26659,7 +26733,9 @@ function FeeStructureSection({
   };
   return /*#__PURE__*/React.createElement("div", {
     className: "fadeUp"
-  }, /*#__PURE__*/React.createElement(SectionHeader, {
+  }, /*#__PURE__*/React.createElement(FeeStructureApprovals, {
+    ctx: ctx
+  }), /*#__PURE__*/React.createElement(SectionHeader, {
     title: "📋 Fee Structure",
     action: canEdit && /*#__PURE__*/React.createElement(Btn, {
       onClick: () => openAdd(),
@@ -27054,8 +27130,8 @@ function FeeInstallmentModal({
 }) {
   var langSS = lang || "en";
   const mySchoolId = (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId) || window.currentSchoolId || null;
-  const curYearM = new Date().getFullYear();
-  const sessionM = curYearM + "-" + String(curYearM + 1).slice(2);
+  const curYearM = ssStartYear();
+  const sessionM = ssSession();
   const sameIdM = (a, b) => String(a) === String(b);
   const structureEntry = (feeStructure || []).find(fs => fs.class === student.class && (!fs.schoolId || sameIdM(fs.schoolId, mySchoolId)) && (fs.session === sessionM || !fs.session));
   const structureTotal = structureEntry ? Number(structureEntry.total) || 0 || (structureEntry.items || []).reduce((s, i) => s + (Number(i.amount) || 0), 0) : 0;
@@ -27296,13 +27372,13 @@ function FeeInstallmentModal({
           date: new Date().toISOString().slice(0, 10)
         });
       }
-      if (markerRecords.length > 0) onSave(markerRecords);
-      onSave({
+      if (onSave({
         __editMode: true,
         rows: updatedRows,
+        markers: markerRecords,
         studentName: student.name,
         schoolId: mySchoolId
-      });
+      }) === false) return;
       onClose();
       return;
     }
@@ -27420,7 +27496,7 @@ function FeeInstallmentModal({
       });
     });
     if (records.length === 0) return;
-    onSave(records);
+    if (onSave(records) === false) return;
     onClose();
   };
   const remaining = Math.max(0, effectiveTotalFee - structureAdmissionTotal - totalDiscountForCalc - alreadyTotal);
@@ -28300,6 +28376,242 @@ function FeeInstallmentModal({
   }, editMode ? "Update Installments" : "Add Installments")));
 }
 const FEE_MONTHS = ["April", "May", "June", "July", "August", "September", "October", "November", "December", "January", "February", "March"];
+// ── One Time Settlement: extra fee beyond saved structure ──
+// School session: April to March
+function ssStartYear() {
+  const d = new Date();
+  return d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+}
+function ssSession() {
+  const y = ssStartYear();
+  return y + "-" + String(y + 1).slice(2);
+}
+function ssInr(v) {
+  return "₹" + (Number(v) || 0).toLocaleString("en-IN");
+}
+// Allowed total for a student as per saved structure (null = no structure)
+function ssLimit(name, schoolId, fees, feeStructure, students) {
+  const num = v => Number(v) || 0;
+  const stu = (students || []).find(s => s.name === name && (!schoolId || !s.schoolId || sameId(s.schoolId, schoolId)));
+  if (!stu) return null;
+  const session = ssSession();
+  const st = (feeStructure || []).find(fs => fs.class === stu.class && (!fs.schoolId || !schoolId || sameId(fs.schoolId, schoolId)) && (fs.session === session || !fs.session));
+  if (!st) return null;
+  const items = st.items || [];
+  const total = num(st.total) || items.reduce((a, i) => a + num(i.amount), 0);
+  if (total <= 0) return null;
+  const mine = (fees || []).filter(f => f.studentName === name && (!f.schoolId || !schoolId || sameId(f.schoolId, schoolId)));
+  const amtOf = kw => num((items.find(i => (i.type || "").toLowerCase().indexOf(kw) !== -1) || {}).amount);
+  const allowed = total - mine.filter(f => f.isDiscount).reduce((a, f) => a + num(f.discount), 0) - (mine.some(f => f.isTransportExclusion) ? amtOf("transport") : 0) - (mine.some(f => f.isAdmissionFeeExclusion) ? amtOf("admission") : 0);
+  const records = mine.filter(f => !f.isDiscount && !f.isTransportExclusion && !f.isAdmissionFeeExclusion);
+  return {
+    cls: stu.class,
+    items,
+    allowed,
+    records,
+    total: records.reduce((a, f) => a + num(f.amount), 0)
+  };
+}
+function ssBlockExtra(cls, allowed, newTotal) {
+  window.alert("⛔ Fee exceeds the saved fee structure\n\n" + "Class: " + cls + "\nStructure fee: " + ssInr(allowed) + "\nTotal after this change: " + ssInr(newTotal) + "\nExtra: " + ssInr(newTotal - allowed) + "\n\n" + "Extra fees cannot be added here. Please change the Fee Structure first (Principal approval required).");
+  return false;
+}
+// Used by Edit, Installments and Import: oldList -> newList
+function ssWithinLimit(oldList, newList, feeStructure, students) {
+  const seen = {};
+  for (const f of newList) {
+    if (oldList.indexOf(f) !== -1 || seen[f.studentName + "|" + f.schoolId]) continue;
+    seen[f.studentName + "|" + f.schoolId] = true;
+    const now = ssLimit(f.studentName, f.schoolId, newList, feeStructure, students);
+    if (!now || now.total <= now.allowed) continue;
+    const before = ssLimit(f.studentName, f.schoolId, oldList, feeStructure, students);
+    if (before && now.total <= before.total) continue; // reducing is allowed
+    return ssBlockExtra(now.cls, now.allowed, now.total);
+  }
+  return true;
+}
+function ssAddFee(rec, fees, setFees, feeStructure, students) {
+  const num = v => Number(v) || 0;
+  const save = () => {
+    setFees(p => [...p, rec]);
+    return true;
+  };
+  const lim = ssLimit(rec.studentName, rec.schoolId, fees, feeStructure, students);
+  if (!lim) return save();
+  const types = lim.items.map(i => (i.type || "").toLowerCase());
+  const typeOf = f => (f.feeItems && f.feeItems[0] && f.feeItems[0].type || f.type || "").toLowerCase();
+  const added = num(rec.amount);
+  const addedStructure = (rec.feeItems || []).filter(i => types.indexOf((i.type || "").toLowerCase()) !== -1).reduce((a, i) => a + num(i.amount), 0);
+  if (lim.total + added <= lim.allowed) return save();
+  const pending = lim.records.filter(f => !f.paid && types.indexOf(typeOf(f)) !== -1).sort((a, b) => String(a.dueDate || "9999").localeCompare(String(b.dueDate || "9999")));
+  const adjusted = Math.min(addedStructure, pending.reduce((a, f) => a + num(f.amount), 0));
+  const newTotal = lim.total - adjusted + added;
+  if (newTotal > lim.allowed) return ssBlockExtra(lim.cls, lim.allowed, newTotal);
+  if (adjusted > 0 && !window.confirm(ssInr(adjusted) + " will be adjusted against pending installments, which will be closed as a One Time Settlement.\n\nAre you sure you want to continue?")) return false;
+  let left = adjusted;
+  const changed = {},
+    backup = [];
+  pending.forEach(f => {
+    if (left <= 0) return;
+    const amt = num(f.amount),
+      used = Math.min(left, amt);
+    left -= used;
+    backup.push(f);
+    const type = f.feeItems && f.feeItems[0] && f.feeItems[0].type || f.type || "Tuition Fee";
+    changed[f.id] = used === amt ? {
+      ...f,
+      amount: 0,
+      paidAmount: 0,
+      paid: true,
+      status: "paid",
+      isSettled: true,
+      originalAmount: amt,
+      settledBy: rec.id,
+      feeItems: [{
+        type,
+        amount: 0
+      }]
+    } : {
+      ...f,
+      amount: amt - used,
+      feeItems: [{
+        type,
+        amount: amt - used
+      }]
+    };
+  });
+  const newRec = adjusted > 0 ? {
+    ...rec,
+    isOneTimeSettlement: true,
+    settledBackup: backup
+  } : rec;
+  setFees(p => [...p.map(f => changed[f.id] || f), newRec]);
+  return true;
+}
+// ── Fee Structure changes need Principal approval ──
+const SS_APPROVERS = ["principal", "founder", "superadmin"];
+function ssStructureAllowed(ctx, action, record) {
+  if (SS_APPROVERS.indexOf(ctx.role) !== -1) return true;
+  const who = ctx.loggedInUser ? ctx.loggedInUser.name : "Staff";
+  const sid = record.schoolId || window.currentSchoolId || null;
+  ctx.setFeeStructureRequests(p => (p || []).filter(r => !(r.status === "pending" && r.record.id === record.id)).concat([{
+    id: genId(),
+    schoolId: sid,
+    action,
+    record,
+    requestedBy: who,
+    requestedAt: new Date().toISOString(),
+    status: "pending"
+  }]));
+  if (ctx.setAlerts) ctx.setAlerts(p => [...(p || []), {
+    id: "fsr_" + Date.now(),
+    type: "fee_structure_approval",
+    target_roles: SS_APPROVERS,
+    forRoles: SS_APPROVERS,
+    schoolId: sid,
+    message: "📋 Fee Structure approval needed: " + who + " wants to " + (action === "delete" ? "delete" : "save") + " the structure of " + record.class + " (" + ssInr(record.total) + ").",
+    read: false,
+    ts: Date.now(),
+    time: new Date().toLocaleTimeString("en-IN", {
+      hour: "2-digit",
+      minute: "2-digit"
+    })
+  }]);
+  window.alert("Request sent to the Principal. The fee structure will change only after the Principal approves it.");
+  return false;
+}
+function FeeStructureApprovals({
+  ctx
+}) {
+  if (SS_APPROVERS.indexOf(ctx.role) === -1) return null;
+  const list = (ctx.feeStructureRequests || []).filter(r => r.status === "pending");
+  if (!list.length) return null;
+  const decide = (req, approve) => {
+    if (!window.confirm((approve ? "Approve" : "Reject") + " the fee structure change for " + req.record.class + "?")) return;
+    if (approve) ctx.setFeeStructure(p => {
+      const rest = p || [];
+      if (req.action === "delete") return rest.filter(f => f.id !== req.record.id);
+      return rest.some(f => f.id === req.record.id) ? rest.map(f => f.id === req.record.id ? req.record : f) : rest.concat([req.record]);
+    });
+    ctx.setFeeStructureRequests(p => (p || []).map(r => r.id === req.id ? {
+      ...r,
+      status: approve ? "approved" : "rejected"
+    } : r));
+    ctx.toast(approve ? "Approved ✓" : "Rejected", approve ? "success" : "error");
+  };
+  const btn = bg => ({
+    flex: 1,
+    padding: 10,
+    borderRadius: 8,
+    border: "none",
+    background: bg,
+    color: "#fff",
+    fontWeight: 800,
+    fontSize: 15,
+    cursor: "pointer"
+  });
+  return /*#__PURE__*/React.createElement("div", {
+    style: {
+      border: "2px solid #F5A623",
+      borderRadius: 12,
+      padding: 12,
+      marginBottom: 14
+    }
+  }, /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontWeight: 800,
+      fontSize: 16,
+      color: T.text,
+      marginBottom: 8
+    }
+  }, "⏳ Pending Approvals (", list.length, ")"), list.map(req => {
+    const old = (ctx.feeStructure || []).find(f => f.id === req.record.id);
+    return /*#__PURE__*/React.createElement("div", {
+      key: req.id,
+      style: {
+        marginBottom: 10
+      }
+    }, /*#__PURE__*/React.createElement("p", {
+      style: {
+        fontSize: 15,
+        color: T.text,
+        fontWeight: 700
+      }
+    }, req.action === "delete" ? "Delete" : old ? "Change" : "New", ": ", req.record.class, " (", req.record.session, ")"), /*#__PURE__*/React.createElement("p", {
+      style: {
+        fontSize: 15,
+        color: T.text
+      }
+    }, old ? ssInr(old.total) + " → " : "", req.action === "delete" ? "Removed" : ssInr(req.record.total), " • by ", req.requestedBy), req.action !== "delete" && (req.record.items || []).map((it, i) => /*#__PURE__*/React.createElement("p", {
+      key: i,
+      style: {
+        fontSize: 14,
+        color: T.text
+      }
+    }, "• ", it.type, ": ", ssInr(it.amount))), /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "flex",
+        gap: 8,
+        marginTop: 6
+      }
+    }, /*#__PURE__*/React.createElement("button", {
+      style: btn("#0E9F6E"),
+      onClick: () => decide(req, true)
+    }, "Approve"), /*#__PURE__*/React.createElement("button", {
+      style: btn("#D64545"),
+      onClick: () => decide(req, false)
+    }, "Reject")));
+  }));
+}
+// Settlement entry delete hone par purani installments wapas
+function ssRemoveFee(list, id) {
+  const gone = list.find(f => f.id === id);
+  const back = {};
+  (gone && gone.settledBackup || []).forEach(f => {
+    back[f.id] = f;
+  });
+  return list.filter(f => f.id !== id).map(f => back[f.id] || f);
+}
 const FEE_TYPES = ["Tuition Fee", "Admission Fee", "Uniform", "PT Shoes", "Regular Shoes", "Books", "Transport", "Exam Fee", "Activity Fee", "Other"];
 function DiscountReportModal({
   fees,
@@ -28647,7 +28959,7 @@ function FeeAddModal({
     }
   }, /*#__PURE__*/React.createElement(Btn, {
     onClick: () => {
-      onSave({
+      if (onSave({
         id: Date.now(),
         studentName,
         month,
@@ -28658,8 +28970,7 @@ function FeeAddModal({
         date: null,
         paidAmount: 0,
         schoolId: loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId
-      });
-      onClose();
+      }) !== false) onClose();
     },
     color: T.accent,
     full: true
@@ -28810,7 +29121,7 @@ function FeeEditModal({
     }
   }, /*#__PURE__*/React.createElement(Btn, {
     onClick: () => {
-      onSave({
+      if (onSave({
         ...record,
         feeItems,
         dueDate,
@@ -28822,8 +29133,7 @@ function FeeEditModal({
           date: paidDate,
           paidDate
         } : {})
-      });
-      onClose();
+      }) !== false) onClose();
     },
     color: T.accent,
     full: true
@@ -30881,8 +31191,8 @@ ${slipBlock("Student Copy")}
   };
   const downloadAnnualStructure = () => {
     const mySchoolId3 = loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId;
-    const curY3 = new Date().getFullYear();
-    const sess3 = curY3 + "-" + String(curY3 + 1).slice(2);
+    const curY3 = ssStartYear();
+    const sess3 = ssSession();
     const childCls3 = (myChild === null || myChild === void 0 ? void 0 : myChild.class) || "";
     const structEntry3 = (feeStructure || []).find(fs => fs.class === childCls3 && fs.isFinal !== false && (!fs.schoolId || sameId(fs.schoolId, mySchoolId3)) && (fs.session === sess3 || !fs.session));
     if (!structEntry3 || (structEntry3.items || []).length === 0) {
@@ -31361,8 +31671,8 @@ ${isCollegeMode ? `<tr>
     }
   }, "📋 Complete Fee Structure"), (() => {
     const mySchoolId2 = loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId;
-    const curY2 = new Date().getFullYear();
-    const sess2 = curY2 + "-" + String(curY2 + 1).slice(2);
+    const curY2 = ssStartYear();
+    const sess2 = ssSession();
     const childCls = (myChild === null || myChild === void 0 ? void 0 : myChild.class) || "";
     const structEntry = (feeStructure || []).find(fs => fs.class === childCls && fs.isFinal !== false && (!fs.schoolId || sameId(fs.schoolId, mySchoolId2)) && (fs.session === sess2 || !fs.session));
     if (!structEntry || (structEntry.items || []).length === 0) return null;
@@ -32083,9 +32393,7 @@ function FeesSection({
     if (isPrincipal) {
       if (!window.confirm("Delete this fee record? This cannot be undone.")) return;
       setFees(function (p) {
-        return p.filter(function (f) {
-          return f.id !== id;
-        });
+        return ssRemoveFee(p, id);
       });
       toast("Fee record deleted", "success");
       return;
@@ -32121,9 +32429,7 @@ function FeesSection({
     });
     if (!req) return;
     setFees(function (p) {
-      return p.filter(function (f) {
-        return f.id !== req.feeId;
-      });
+      return ssRemoveFee(p, req.feeId);
     });
     setFeeDeleteRequests(function (prev) {
       return (prev || []).map(function (r) {
@@ -32150,6 +32456,7 @@ function FeesSection({
     record: record,
     onClose: () => setModal(null),
     onSave: updated => {
+      if (!ssWithinLimit(fees, fees.map(f => f.id === updated.id ? updated : f), ctx.feeStructure, students)) return false;
       setFees(p => p.map(f => f.id === updated.id ? updated : f));
       toast("Fee updated ✓", "success");
       setModal(null);
@@ -32234,8 +32541,8 @@ function FeesSection({
   if (selectedStudent) {
     const stuFees = visibleFees.filter(f => f.studentName === selectedStudent.name);
     const stu = selectedStudent;
-    const curYear = new Date().getFullYear();
-    const session = curYear + "-" + String(curYear + 1).slice(2);
+    const curYear = ssStartYear();
+    const session = ssSession();
     const classStr = feeStructure.find(fs => fs.class === stu.class && (!fs.schoolId || sameId(fs.schoolId, mySchoolId)) && (fs.session === session || !fs.session));
     const totalRecordAmount = stuFees.filter(f => !f.isDiscount).reduce((s, f) => s + (Number(f.amount) || 0), 0);
     const structureAnnual = classStr ? Number(classStr.total) || 0 : 0;
@@ -32644,63 +32951,52 @@ function FeesSection({
         existingFees: fees,
         lang: lang,
         onSave: function (recs) {
+          let next;
           if (recs && recs.__editMode) {
-            var matchedRowIds = [];
-            setFees(function (prev) {
-              return prev.map(function (f) {
-                if (f.studentName !== recs.studentName || f.isDiscount) return f;
-                var matchRow = recs.rows.find(function (r) {
-                  return r.month === f.month && !f.paid && matchedRowIds.indexOf(r.id) === -1;
-                });
-                if (matchRow) {
-                  matchedRowIds.push(matchRow.id);
-                  return {
-                    ...f,
-                    amount: matchRow.amount,
-                    dueDate: matchRow.dueDate || f.dueDate,
-                    feeItems: [{
-                      type: matchRow.type,
-                      amount: matchRow.amount
-                    }]
-                  };
-                }
-                return f;
+            var used = [];
+            next = fees.map(function (f) {
+              if (f.studentName !== recs.studentName || f.isDiscount || f.paid) return f;
+              var row = recs.rows.find(function (r) {
+                return r.month === f.month && used.indexOf(r.id) === -1;
               });
+              if (!row) return f;
+              used.push(row.id);
+              return {
+                ...f,
+                amount: row.amount,
+                dueDate: row.dueDate || f.dueDate,
+                feeItems: [{
+                  type: row.type,
+                  amount: row.amount
+                }]
+              };
             });
-            var extraRows = recs.rows.filter(function (r) {
-              return matchedRowIds.indexOf(r.id) === -1 && (r.amount || 0) > 0;
-            });
-            if (extraRows.length > 0) {
-              var newRecs = extraRows.map(function (r) {
-                return {
-                  id: genId(),
-                  schoolId: recs.schoolId,
-                  studentName: recs.studentName,
-                  studentId: r.studentId,
-                  month: r.month,
-                  amount: r.amount,
+            next = next.concat(recs.markers || [], recs.rows.filter(function (r) {
+              return used.indexOf(r.id) === -1 && (r.amount || 0) > 0;
+            }).map(function (r) {
+              return {
+                id: genId(),
+                schoolId: recs.schoolId,
+                studentName: recs.studentName,
+                month: r.month,
+                amount: r.amount,
+                type: r.type,
+                paid: false,
+                dueDate: r.dueDate || "",
+                feeItems: [{
                   type: r.type,
-                  paid: false,
-                  dueDate: r.dueDate || "",
-                  feeItems: [{
-                    type: r.type,
-                    amount: r.amount
-                  }],
-                  addedBy: loggedInUser ? loggedInUser.name : "",
-                  date: new Date().toISOString().slice(0, 10)
-                };
-              });
-              setFees(function (p) {
-                return [...p, ...newRecs];
-              });
-            }
-            toast("Installments updated!", "success");
+                  amount: r.amount
+                }],
+                addedBy: loggedInUser ? loggedInUser.name : "",
+                date: new Date().toISOString().slice(0, 10)
+              };
+            }));
           } else {
-            setFees(function (p) {
-              return [...p, ...recs];
-            });
-            toast("Installments added!", "success");
+            next = fees.concat(recs);
           }
+          if (!ssWithinLimit(fees, next, feeStructure, students)) return false;
+          setFees(next);
+          toast(recs.__editMode ? "Installments updated!" : "Installments added!", "success");
         },
         onClose: () => setModal(null)
       })),
@@ -32710,7 +33006,7 @@ function FeesSection({
       onClick: () => setModal(/*#__PURE__*/React.createElement(FeeAddModal, {
         students: students,
         loggedInUser: loggedInUser,
-        onSave: d => setFees(p => [...p, d]),
+        onSave: d => ssAddFee(d, fees, setFees, ctx.feeStructure, students),
         onClose: () => setModal(null),
         defaultStudent: stu.name
       })),
@@ -32766,7 +33062,7 @@ function FeesSection({
           color: T.text,
           fontSize: 15,
           textDecoration: f.paid && !f.isDiscount ? "line-through" : "none",
-          opacity: f.paid && !f.isDiscount ? 0.6 : 1
+          fontSize: 18
         }
       }, f.month), f.isDiscount ? /*#__PURE__*/React.createElement(Badge, {
         color: "#A78BFA",
@@ -32778,7 +33074,7 @@ function FeesSection({
         style: {
           fontSize: 12
         }
-      }, f.paid ? "✅ Paid" : isOD ? "⚠️ OVERDUE" : "⏳ Due"), isOD && /*#__PURE__*/React.createElement("span", {
+      }, f.isSettled ? "🤝 One Time Settlement" : f.paid ? "✅ Paid" : isOD ? "⚠️ OVERDUE" : "⏳ Due"), isOD && /*#__PURE__*/React.createElement("span", {
         style: {
           fontSize: 12,
           color: T.red,
@@ -32786,18 +33082,18 @@ function FeesSection({
         }
       }, "(", odDays, "d late)")), f.dueDate && /*#__PURE__*/React.createElement("p", {
         style: {
-          fontSize: 13,
-          color: T.textMuted,
+          fontSize: 16,
+          color: T.text,
           marginLeft: 14
         }
       }, "📅 Due: ", f.dueDate), (f.feeItems || []).map((item, i) => /*#__PURE__*/React.createElement("p", {
         key: i,
         style: {
-          fontSize: 13,
-          color: T.textMuted,
+          fontSize: 16,
+          color: T.text,
           marginLeft: 14
         }
-      }, item.type, ": ₹", (+item.amount).toLocaleString())), f.paid && /*#__PURE__*/React.createElement("div", {
+      }, item.type, ": ₹", (+(f.isSettled ? f.originalAmount : item.amount)).toLocaleString())), f.paid && /*#__PURE__*/React.createElement("div", {
         style: {
           marginLeft: 14,
           marginTop: 3
@@ -32898,7 +33194,7 @@ function FeesSection({
           textDecoration: f.paid && !f.isDiscount ? "line-through" : "none",
           textDecorationColor: f.paid ? T.green + "80" : "none"
         }
-      }, "₹", (f.isDiscount ? Number(f.discount) || 0 : f.amount || 0).toLocaleString()), !f.isDiscount && f.paid && !!f.paidAmount && f.paidAmount !== f.amount && /*#__PURE__*/React.createElement("p", {
+      }, "₹", (f.isDiscount ? Number(f.discount) || 0 : f.isSettled ? f.originalAmount : f.amount || 0).toLocaleString()), !f.isDiscount && f.paid && !!f.paidAmount && f.paidAmount !== f.amount && /*#__PURE__*/React.createElement("p", {
         style: {
           fontSize: 13,
           color: f.paidAmount > f.amount ? T.accent : T.textMuted
@@ -32918,7 +33214,7 @@ function FeesSection({
         },
         color: T.green,
         small: true
-      }, "✅ Mark Paid"), f.paid && /*#__PURE__*/React.createElement(Btn, {
+      }, "✅ Mark Paid"), f.paid && !f.isSettled && /*#__PURE__*/React.createElement(Btn, {
         onClick: e => {
           e.stopPropagation();
           var stuR = students.find(function (s) {
@@ -32975,7 +33271,7 @@ function FeesSection({
           display: "flex",
           gap: 4
         }
-      }, /*#__PURE__*/React.createElement("button", {
+      }, !f.isSettled && /*#__PURE__*/React.createElement("button", {
         onClick: () => editFee(f),
         style: {
           background: T.accent + "20",
@@ -33035,7 +33331,7 @@ function FeesSection({
           return !f.isDiscount;
         }).map(function (f) {
           var feeLabel = (f.month || "Fee") + (f.feeItems && f.feeItems.length && f.feeItems[0].type ? " - " + f.feeItems[0].type : "");
-          var statusCell = f.paid ? "<span style='color:green;font-weight:700'>Paid</span>" : "<span style='color:red;font-weight:700'>Pending</span>";
+          var statusCell = f.isSettled ? "<s>Rs." + f.originalAmount.toLocaleString("en-IN") + "</s> <b>One Time Settlement</b>" : f.paid ? "<span style='color:green;font-weight:700'>Paid</span>" : "<span style='color:red;font-weight:700'>Pending</span>";
           var paidAmt = f.paid ? "Rs." + (f.paidAmount || f.amount || 0).toLocaleString("en-IN") : "Rs.0";
           var dateStr = f.paid ? f.paidDate || f.date ? new Date(f.paidDate || f.date).toLocaleDateString("en-IN") : "" : f.dueDate ? "Due: " + new Date(f.dueDate).toLocaleDateString("en-IN") : "";
           var method = f.paid && f.paymentMethod ? " (" + f.paymentMethod + ")" : "";
@@ -33050,6 +33346,7 @@ function FeesSection({
         slip.document.write(html);
         slip.document.close();
       },
+      className: "ss-fee-btn",
       style: {
         width: "100%",
         padding: "13px",
@@ -33067,6 +33364,7 @@ function FeesSection({
         gap: 8
       }
     }, "Download / Print Fee Slip"), /*#__PURE__*/React.createElement("button", {
+      className: "ss-fee-btn",
       onClick: function () {
         var sName = currentSchool && currentSchool.name || "School Name";
         var clsStr = classStr;
@@ -33525,6 +33823,7 @@ function FeesSection({
         schoolId: mySchoolId,
         onClose: () => setModal(null),
         onImport: newFees => {
+          if (!ssWithinLimit(fees, fees.concat(newFees), ctx.feeStructure, students)) return false;
           setFees(p => [...p, ...newFees]);
           toast(newFees.length + " fee records imported!", "success");
         }
@@ -33549,7 +33848,7 @@ function FeesSection({
       onClick: () => setModal(/*#__PURE__*/React.createElement(FeeAddModal, {
         students: students,
         loggedInUser: loggedInUser,
-        onSave: d => setFees(p => [...p, d]),
+        onSave: d => ssAddFee(d, fees, setFees, ctx.feeStructure, students),
         onClose: () => setModal(null)
       })),
       color: T.accent
@@ -51245,7 +51544,7 @@ function BonafideCertificateSection({
     studentClass: s.class || ""
   }));
   const curYear = () => {
-    const y = new Date().getFullYear();
+    const y = ssStartYear();
     return `${y}-${y + 1}`;
   };
   const save = () => {
@@ -51438,7 +51737,7 @@ function StudyCertificateSection({
     studentClass: s.class || ""
   }));
   const curYear = () => {
-    const y = new Date().getFullYear();
+    const y = ssStartYear();
     return `${y}-${y + 1}`;
   };
   const save = () => {
@@ -54801,7 +55100,7 @@ function ParentProfileSection({
       color: "#E0E7FF",
       fontWeight: 600
     }
-  }, child.session || new Date().getFullYear() + "-" + (new Date().getFullYear() + 1)))))), /*#__PURE__*/React.createElement("div", {
+  }, child.session || ssStartYear() + "-" + (ssStartYear() + 1)))))), /*#__PURE__*/React.createElement("div", {
     style: {
       background: T.card,
       border: "1px solid " + T.border,
@@ -80200,7 +80499,7 @@ function RolePermissionsModal({
       var filtered = prev.filter(function (p) {
         return typeof p === "string" ? p !== key : p.key !== key;
       });
-      return next === "off" ? filtered : filtered.concat([{
+      return filtered.concat([{
         key: key,
         mode: next
       }]);
@@ -81407,35 +81706,29 @@ function AccountsSection({
         gap: 5
       }
     }, ALL_PERM_SECTIONS.filter(function (s) {
-      return ["students", "fees", "expenses", "exams", "library", "disciplinereport", "homework", "syllabus", "timetable", "letterscerts", "accounts", "employees", "inventory", "onlineclasses", "meetingmanager", "visitors", "transport", "canteen", "feedback", "classsettings", "webcam", "tripmanagement", "allpickup", "staffdirectory"].includes(s.key);
+      return ["students", "fees", "expenses", "exams", "library", "disciplinereport", "homework", "syllabus", "timetable", "letterscerts", "accounts", "employees", "inventory", "onlineclasses", "meetingmanager", "visitors", "transport", "canteen", "feedback", "classsettings", "webcam", "tripmanagement", "allpickup", "staffdirectory", "unifiedcalendar", "alertsnotices", "leaves", "schoolpage", "gallery", "activities", "healthgrowth", "sports"].includes(s.key);
     }).map(function (sec) {
       var tp = editAcc.teacherPermissions || [];
       var ex = tp.find(function (x) {
         return (typeof x === "string" ? x : x.key) === sec.key;
       });
-      var mode = !ex ? "off" : typeof ex === "string" ? "edit" : ex.mode || "edit";
+      var mode = !ex ? SS_TEACHER_DEFAULTS[sec.key] || "off" : typeof ex === "string" ? "edit" : ex.mode || "edit";
       var bg = mode === "edit" ? "#0ECB8118" : mode === "view" ? "#4F8EF718" : "transparent";
       var bc = mode === "edit" ? "#0ECB81" : mode === "view" ? T.accent : T.border;
       var ml = mode === "edit" ? "Edit" : mode === "view" ? "View" : "Off";
       var mc = mode === "edit" ? "#0ECB81" : mode === "view" ? T.accent : T.textMuted;
       var handleClick = function () {
-        var prev = editAcc.teacherPermissions || [];
-        var updated;
-        if (mode === "off") updated = [...prev, {
-          key: sec.key,
-          mode: "view"
-        }];else if (mode === "view") updated = prev.map(function (x) {
-          return (typeof x === "string" ? x : x.key) === sec.key ? {
-            key: sec.key,
-            mode: "edit"
-          } : x;
-        });else updated = prev.filter(function (x) {
+        var next = mode === "off" ? "view" : mode === "view" ? "edit" : "off";
+        var rest = (editAcc.teacherPermissions || []).filter(function (x) {
           return (typeof x === "string" ? x : x.key) !== sec.key;
         });
         setEditAcc(function (p) {
           return {
             ...p,
-            teacherPermissions: updated
+            teacherPermissions: rest.concat([{
+              key: sec.key,
+              mode: next
+            }])
           };
         });
       };
@@ -98568,8 +98861,7 @@ function AdmitCardModal({
 }) {
   var [qrDataUri, setQrDataUri] = React.useState(null);
   if (!exam || !student) return null;
-  var yNow = new Date().getFullYear();
-  var sessionLabel = yNow + "-" + String(yNow + 1).slice(2);
+  var sessionLabel = ssSession();
   var fatherName = student.parentName || student.fatherName || "—";
   var regNo = student.admissionNo || student.rollNo || "—";
   var schoolName = school && school.name || "School";
