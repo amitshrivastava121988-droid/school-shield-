@@ -6066,7 +6066,14 @@ function App() {
     fontFamily: "",
     bold: false
   };
-  var [displaySettings, setDisplaySettingsState] = useState(DEFAULT_DISPLAY_SETTINGS);
+  var readLocalDisplay = function () {
+    try {
+      return Object.assign({}, DEFAULT_DISPLAY_SETTINGS, JSON.parse(localStorage.getItem("ss_display_settings") || "null") || {});
+    } catch (e) {
+      return DEFAULT_DISPLAY_SETTINGS;
+    }
+  };
+  var [displaySettings, setDisplaySettingsState] = useState(readLocalDisplay);
   var [showDisplaySettings, setShowDisplaySettings] = useState(false);
   var applyDisplaySettings = function (settings) {
     if (window.ssSetFontScale) window.ssSetFontScale(settings.fontScale || 1);
@@ -6093,7 +6100,9 @@ function App() {
           setDisplaySettingsState(merged);
           applyDisplaySettings(merged);
         } else {
-          applyDisplaySettings(DEFAULT_DISPLAY_SETTINGS);
+          var keep = localStorage.getItem("ss_display_owner") === path ? readLocalDisplay() : DEFAULT_DISPLAY_SETTINGS;
+          setDisplaySettingsState(keep);
+          applyDisplaySettings(keep);
         }
       }).catch(function () {});
     } catch (e) {}
@@ -6102,6 +6111,9 @@ function App() {
     var path = getDisplaySettingsPath(user, schoolId);
     setDisplaySettingsState(settings);
     applyDisplaySettings(settings);
+    try {
+      localStorage.setItem("ss_display_owner", path || "");
+    } catch (e) {}
     if (!path || !window.db) return;
     try {
       window.db.ref(path).set(settings).catch(function () {});
@@ -13363,6 +13375,7 @@ function DisplaySettingsModal({
       });
     });
   };
+  // font sizes me .01 jaan-bujhkar: popup Font Size +/- se nahi phailta
   var stepper = function (key, delta, min, max, label) {
     var btn = function (sign, off) {
       return /*#__PURE__*/React.createElement("button", {
@@ -13371,13 +13384,14 @@ function DisplaySettingsModal({
           step(key, sign * delta, min, max);
         },
         style: {
-          width: 56,
-          height: 48,
-          borderRadius: 12,
+          width: 48,
+          height: 40,
+          flexShrink: 0,
+          borderRadius: 10,
           border: "none",
           background: "#4F8EF7",
           color: "#fff",
-          fontSize: 26,
+          fontSize: "22.01px",
           fontWeight: 800,
           cursor: off ? "default" : "pointer",
           opacity: off ? 0.4 : 1
@@ -13391,78 +13405,106 @@ function DisplaySettingsModal({
         justifyContent: "space-between",
         background: T.surface,
         border: "1px solid " + T.border,
-        borderRadius: 14,
-        padding: 10,
-        marginBottom: 14
+        borderRadius: 12,
+        padding: 6,
+        marginBottom: 10
       }
     }, btn(-1, localSettings[key] <= min), /*#__PURE__*/React.createElement("span", {
       style: {
-        fontSize: 16,
+        fontSize: "15.01px",
         fontWeight: 800,
         color: T.text
       }
     }, label), btn(1, localSettings[key] >= max));
   };
+  var overlay = function (z, dim) {
+    return {
+      position: "fixed",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      background: "rgba(0,0,0," + dim + ")",
+      zIndex: z,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 10
+    };
+  };
+  var title = {
+    fontSize: "12.01px",
+    fontWeight: 700,
+    color: T.accent,
+    margin: "0 0 6px"
+  };
+  var actionBtn = {
+    padding: "11px 18px",
+    borderRadius: 10,
+    fontSize: "13.01px",
+    fontWeight: 800,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+    fontFamily: "Outfit,sans-serif"
+  };
+  // ✕ dabane par bhi badlav (bold, font, size) bane rehte hain
+  var closeKeep = function () {
+    if (changed) {
+      savedRef.current = localSettings;
+      onSave(localSettings);
+    }
+    onClose();
+  };
   if (confirmType) {
     return /*#__PURE__*/React.createElement("div", {
-      style: {
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        background: "rgba(0,0,0,0.7)",
-        zIndex: 9999,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 20
-      }
+      style: overlay(9999, 0.7)
     }, /*#__PURE__*/React.createElement("div", {
       style: {
         background: T.card,
-        borderRadius: 18,
-        padding: 24,
-        maxWidth: 320,
+        borderRadius: 16,
+        padding: 18,
         width: "100%",
-        border: "1px solid " + T.border
+        maxWidth: 680,
+        maxHeight: "92vh",
+        overflowY: "auto",
+        border: "1px solid " + T.border,
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: 14
+      }
+    }, /*#__PURE__*/React.createElement("div", {
+      style: {
+        flex: "1 1 240px"
       }
     }, /*#__PURE__*/React.createElement("p", {
       style: {
-        fontSize: 16,
+        fontSize: "16.01px",
         fontWeight: 800,
         color: T.text,
-        marginBottom: 8,
-        textAlign: "center"
+        margin: "0 0 4px"
       }
     }, confirmType === "save" ? "💾 Save settings?" : "🔄 Reset to default settings?"), /*#__PURE__*/React.createElement("p", {
       style: {
-        fontSize: 12,
+        fontSize: "12.01px",
         color: T.textMuted,
-        textAlign: "center",
-        marginBottom: 20
+        margin: 0
       }
-    }, confirmType === "save" ? "These settings will be linked to your account and will look the same on any device." : "All display settings will return to their original defaults."), /*#__PURE__*/React.createElement("div", {
+    }, confirmType === "save" ? "These settings will be linked to your account and will look the same on any device." : "All display settings will return to their original defaults.")), /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
-        gap: 10
+        gap: 10,
+        marginLeft: "auto"
       }
     }, /*#__PURE__*/React.createElement("button", {
       onClick: function () {
         setConfirmType(null);
       },
-      style: {
-        flex: 1,
-        padding: "11px 0",
-        borderRadius: 10,
+      style: Object.assign({}, actionBtn, {
         border: "1px solid " + T.border,
         background: T.surface,
-        color: T.text,
-        fontWeight: 700,
-        fontSize: 13,
-        cursor: "pointer",
-        fontFamily: "Outfit,sans-serif"
-      }
+        color: T.text
+      })
     }, "Cancel"), /*#__PURE__*/React.createElement("button", {
       onClick: function () {
         if (confirmType === "save") {
@@ -13479,41 +13521,23 @@ function DisplaySettingsModal({
         setConfirmType(null);
         onClose();
       },
-      style: {
-        flex: 1,
-        padding: "11px 0",
-        borderRadius: 10,
+      style: Object.assign({}, actionBtn, {
         border: "none",
         background: confirmType === "save" ? "#4F8EF7" : "#F75555",
-        color: "#fff",
-        fontWeight: 800,
-        fontSize: 13,
-        cursor: "pointer",
-        fontFamily: "Outfit,sans-serif"
-      }
+        color: "#fff"
+      })
     }, confirmType === "save" ? "✅ Confirm Save" : "✅ Confirm Reset"))));
   }
   return /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: "fixed",
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      background: "rgba(0,0,0,0.25)",
-      zIndex: 9998,
-      display: "flex",
-      alignItems: "flex-end",
-      justifyContent: "center"
-    }
+    style: overlay(9998, 0.25)
   }, /*#__PURE__*/React.createElement("div", {
     style: {
       background: T.card,
-      borderRadius: "20px 20px 0 0",
-      padding: "20px 18px 32px",
+      borderRadius: 16,
+      padding: 14,
       width: "100%",
-      maxWidth: 480,
-      maxHeight: "70vh",
+      maxWidth: 820,
+      maxHeight: "94vh",
       overflowY: "auto",
       border: "1px solid " + T.border
     }
@@ -13522,61 +13546,71 @@ function DisplaySettingsModal({
       display: "flex",
       justifyContent: "space-between",
       alignItems: "center",
-      marginBottom: 18
+      gap: 10,
+      marginBottom: 10
     }
   }, /*#__PURE__*/React.createElement("p", {
     style: {
-      fontSize: 16,
+      fontSize: "16.01px",
       fontWeight: 800,
       color: T.text,
       margin: 0
     }
   }, "⚙️ Display Settings"), /*#__PURE__*/React.createElement("button", {
-    onClick: onClose,
+    onClick: closeKeep,
     style: {
       background: "none",
       border: "none",
       color: T.textMuted,
-      fontSize: 22,
+      fontSize: "20.01px",
       cursor: "pointer",
       lineHeight: 1
     }
-  }, "✕")), /*#__PURE__*/React.createElement("p", {
+  }, "✕")), /*#__PURE__*/React.createElement("div", {
     style: {
-      fontSize: 11,
-      color: T.textMuted,
-      marginBottom: 16,
-      background: T.surface,
-      borderRadius: 8,
-      padding: "8px 12px"
+      display: "flex",
+      flexWrap: "wrap",
+      gap: 14,
+      alignItems: "flex-start"
     }
-  }, "🔒 These settings are saved to your account. Log in on any device to get the same settings."), /*#__PURE__*/React.createElement("p", {
+  }, /*#__PURE__*/React.createElement("div", {
     style: {
-      fontSize: 12,
-      fontWeight: 700,
-      color: T.accent,
-      marginBottom: 10
+      flex: "1 1 220px"
     }
+  }, /*#__PURE__*/React.createElement("p", {
+    style: title
   }, "🔤 Font Size"), stepper("fontScale", 0.1, 0.8, 2, Math.round(localSettings.fontScale * 100) + "%"), /*#__PURE__*/React.createElement("p", {
+    style: title
+  }, "🔲 Icon Size"), stepper("iconSize", 4, 18, 50, Math.round(localSettings.iconSize / 34 * 100) + "%"), /*#__PURE__*/React.createElement("button", {
+    onClick: function () {
+      setLocalSettings(function (p) {
+        return Object.assign({}, p, {
+          bold: !p.bold
+        });
+      });
+    },
     style: {
-      fontSize: 12,
-      fontWeight: 700,
-      color: T.accent,
-      marginBottom: 10
+      width: "100%",
+      padding: "9px 0",
+      borderRadius: 10,
+      border: "2px solid " + (localSettings.bold ? "#4F8EF7" : T.border),
+      background: localSettings.bold ? "#4F8EF7" : T.surface,
+      color: localSettings.bold ? "#fff" : T.text,
+      fontWeight: 800,
+      fontSize: "13.01px",
+      cursor: "pointer"
     }
-  }, "🔲 Icon Size"), stepper("iconSize", 4, 18, 50, Math.round(localSettings.iconSize / 34 * 100) + "%"), /*#__PURE__*/React.createElement("p", {
+  }, "𝗕 Bold text: ", localSettings.bold ? "ON" : "OFF")), /*#__PURE__*/React.createElement("div", {
     style: {
-      fontSize: 12,
-      fontWeight: 700,
-      color: T.accent,
-      marginBottom: 10
+      flex: "2.4 1 300px"
     }
+  }, /*#__PURE__*/React.createElement("p", {
+    style: title
   }, "✒️ Font Design"), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
-      gridTemplateColumns: "repeat(3,minmax(0,1fr))",
-      gap: 8,
-      marginBottom: 10
+      gridTemplateColumns: "repeat(auto-fill,minmax(108px,1fr))",
+      gap: 6
     }
   }, (window.SS_FONTS || []).map(function (f) {
     var on = localSettings.fontFamily === f[0];
@@ -13591,75 +13625,59 @@ function DisplaySettingsModal({
         });
       },
       style: {
-        minHeight: 42,
-        padding: "4px 6px",
+        minHeight: 40,
+        padding: "4px 4px",
         borderRadius: 10,
         border: "2px solid " + (on ? "#4F8EF7" : T.border),
         background: on ? "#4F8EF722" : T.surface,
         color: T.text,
-        fontSize: 13,
+        fontSize: "12.01px",
+        fontWeight: localSettings.bold ? 700 : 400,
         cursor: "pointer",
         fontFamily: "'" + (f[0] || "Outfit") + "',sans-serif"
       }
     }, f[1]);
-  })), /*#__PURE__*/React.createElement("button", {
-    onClick: function () {
-      setLocalSettings(function (p) {
-        return Object.assign({}, p, {
-          bold: !p.bold
-        });
-      });
-    },
-    style: {
-      width: "100%",
-      padding: "10px 0",
-      borderRadius: 10,
-      marginBottom: 16,
-      border: "2px solid " + (localSettings.bold ? "#4F8EF7" : T.border),
-      background: localSettings.bold ? "#4F8EF722" : T.surface,
-      color: T.text,
-      fontWeight: 800,
-      fontSize: 13,
-      cursor: "pointer"
-    }
-  }, "𝗕 Bold text: ", localSettings.bold ? "ON" : "OFF"), /*#__PURE__*/React.createElement("div", {
+  })))), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
-      gap: 10
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: 10,
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: "11.01px",
+      color: T.textMuted,
+      margin: 0,
+      flex: "1 1 220px"
+    }
+  }, "🔒 These settings are saved to your account."), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 10,
+      marginLeft: "auto"
     }
   }, /*#__PURE__*/React.createElement("button", {
     onClick: function () {
       setConfirmType("reset");
     },
-    style: {
-      flex: 1,
-      padding: "12px 0",
-      borderRadius: 12,
+    style: Object.assign({}, actionBtn, {
       border: "1px solid #F75555",
       background: "#F7555514",
-      color: "#F75555",
-      fontWeight: 700,
-      fontSize: 13,
-      cursor: "pointer",
-      fontFamily: "Outfit,sans-serif"
-    }
+      color: "#F75555"
+    })
   }, "🔄 Back to Default"), /*#__PURE__*/React.createElement("button", {
     onClick: function () {
       if (changed) setConfirmType("save");
     },
-    style: {
-      flex: 2,
-      padding: "12px 0",
-      borderRadius: 12,
+    style: Object.assign({}, actionBtn, {
       border: "none",
       background: changed ? "#4F8EF7" : T.border,
       color: changed ? "#fff" : T.textMuted,
-      fontWeight: 800,
-      fontSize: 13,
-      cursor: changed ? "pointer" : "not-allowed",
-      fontFamily: "Outfit,sans-serif"
-    }
-  }, "💾 Save Settings"))));
+      cursor: changed ? "pointer" : "not-allowed"
+    })
+  }, "💾 Save Settings")))));
 }
 function NavGrid({
   role,
