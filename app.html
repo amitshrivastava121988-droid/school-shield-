@@ -1749,6 +1749,60 @@ if(t%10===0&&mi<msgs.length){el.innerHTML=msgs[mi]+'<br><span style="font-size:1
 if(t>90){clearInterval(iv);el.innerHTML='Please reload — or check your internet connection<br><button onclick="location.reload()" style="margin-top:8px;padding:8px 20px;background:#4F8EF7;border:none;border-radius:8px;color:#fff;font-size:13px;cursor:pointer">🔄 Reload</button>';}
 },5000);
 </script>
+<script>
+/* Hold-to-confirm for every button marked data-hold (delete / remove actions) */
+(function () {
+  var HOLD_MS = 1200, allowed = null, box = null;
+  function close() { if (box) { box.remove(); box = null; } }
+  function el(tag, css, text) { var e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e; }
+  function about(btn) {
+    var p = btn.parentElement;
+    for (var i = 0; p && i < 3; i++, p = p.parentElement) {
+      var t = (p.innerText || '').replace(/[\u{1F5D1}\u270F\u2715\uFE0F]/gu, '').replace(/\s+/g, ' ').trim();
+      if (t.length > 8) return t.length > 110 ? t.slice(0, 110) + '…' : t;
+    }
+    return '';
+  }
+  function run(btn) {
+    close();
+    if (!btn.isConnected) { alert('Screen updated. Please tap delete again.'); return; }
+    var msg = btn.getAttribute('data-hold'), realConfirm = window.confirm;
+    allowed = btn;
+    /* the same question was already answered by holding, so do not ask it twice */
+    window.confirm = function (m) { return msg && m === msg ? true : realConfirm.call(window, m); };
+    try { btn.click(); } finally { window.confirm = realConfirm; allowed = null; }
+  }
+  function open(btn) {
+    close();
+    box = el('div', 'position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px');
+    var card = el('div', 'background:#fff;color:#1f2937;border-radius:18px;padding:20px;width:100%;max-width:340px;text-align:center;font-family:Outfit,system-ui,sans-serif');
+    card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true');
+    card.appendChild(el('div', 'font-size:18px;font-weight:800;margin-bottom:8px', 'Confirm delete'));
+    card.appendChild(el('div', 'font-size:14px;margin-bottom:6px;white-space:pre-wrap', btn.getAttribute('data-hold') || 'This cannot be undone.'));
+    card.appendChild(el('div', 'font-size:12px;color:#6b7280;margin-bottom:14px', about(btn)));
+    var hold = el('div', 'position:relative;overflow:hidden;border-radius:12px;background:#fecaca;padding:14px;font-weight:800;font-size:15px;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;color:#7f1d1d');
+    var fill = el('span', 'position:absolute;left:0;top:0;bottom:0;width:0;background:#ef4444;opacity:.6');
+    hold.appendChild(fill); hold.appendChild(el('span', 'position:relative', 'Hold to confirm'));
+    hold.tabIndex = 0; hold.setAttribute('role', 'button'); hold.id = 'ss-hold-btn';
+    var timer = null;
+    function start(e) { e.preventDefault(); if (timer) return; fill.style.transition = 'width ' + HOLD_MS + 'ms linear'; fill.style.width = '100%'; timer = setTimeout(function () { timer = null; run(btn); }, HOLD_MS); }
+    function stop() { clearTimeout(timer); timer = null; fill.style.transition = 'none'; fill.style.width = '0'; }
+    hold.addEventListener('pointerdown', start);
+    ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur'].forEach(function (n) { hold.addEventListener(n, stop); });
+    hold.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') start(e); });
+    hold.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    var cancel = el('button', 'margin-top:10px;width:100%;padding:12px;border-radius:12px;border:1px solid #d1d5db;background:#f9fafb;color:#374151;font-weight:700;font-size:14px;cursor:pointer', 'Cancel');
+    cancel.onclick = function () { stop(); close(); };
+    card.appendChild(hold); card.appendChild(cancel); box.appendChild(card); document.body.appendChild(box);
+  }
+  document.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-hold]') : null;
+    if (!btn || btn === allowed || btn.disabled) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    open(btn);
+  }, true);
+})();
+</script>
 <script>// ---- 3D clay module icons (files in /icons) ----
 const MODULE_ICON_ALIAS = {
   professors: "teachers",
@@ -8483,6 +8537,7 @@ function CollegeFeeStructureSection({
         boxSizing: "border-box"
       }
     }), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         removeItem(i);
       },
@@ -8600,6 +8655,7 @@ function CollegeFeeStructureSection({
         fontFamily: "Outfit,sans-serif"
       }
     }, "✏️"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         deleteStructure(fs.id);
       },
@@ -8963,6 +9019,7 @@ function CollegeDiscountsSection({
         fontFamily: "Outfit,sans-serif"
       }
     }, dc.active ? cpl(ctx, "disable") : cpl(ctx, "enable")), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         deleteDiscount(dc.id);
       },
@@ -9515,6 +9572,7 @@ function CollegeResultsSection({
           fontFamily: "Outfit,sans-serif"
         }
       }, "✏️ Edit"), /*#__PURE__*/React.createElement("button", {
+        "data-hold": "",
         onClick: function () {
           handleDelete(r.id);
         },
@@ -9655,6 +9713,7 @@ function CollegeResultsSection({
           boxSizing: "border-box"
         }
       }), /*#__PURE__*/React.createElement("button", {
+        "data-hold": "",
         onClick: function () {
           setSubjects(function (prev) {
             return prev.filter(function (x, xi) {
@@ -9786,6 +9845,7 @@ function CollegeResultsSection({
         color: T.green
       }
     }, cpl(ctx, "photoUploaded")), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         setPhotoUrl("");
       },
@@ -11740,6 +11800,7 @@ function LoginScreen({
     },
     alt: "fingerprint"
   }))), bioStored && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "Remove fingerprint login data?",
     onClick: function () {
       if (window.confirm("Remove fingerprint login data?")) {
         localStorage.removeItem("ss_bio_cred");
@@ -13969,7 +14030,30 @@ function NavGrid({
       borderTop: "1px solid " + T.border,
       flexShrink: 0
     }
-  }, /*#__PURE__*/React.createElement("button", {
+  }, /*#__PURE__*/React.createElement("a", {
+    href: "https://schoolshield.pro/",
+    target: "_blank",
+    rel: "noopener",
+    title: "Open website",
+    style: {
+      background: T.card,
+      border: `1px solid ${T.border}`,
+      borderRadius: 20,
+      padding: "4px 11px",
+      fontSize: 12,
+      fontWeight: 600,
+      color: T.text,
+      textDecoration: "none",
+      display: "flex",
+      alignItems: "center",
+      gap: 4,
+      whiteSpace: "nowrap"
+    }
+  }, "🌐 ", /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 11
+    }
+  }, "Website")), /*#__PURE__*/React.createElement("button", {
     onClick: function () {
       onClose();
       toast("Logged out", "info");
@@ -14767,7 +14851,30 @@ function TopBar({
       fontSize: 10,
       color: T.textMuted
     }
-  }, ((_THEME_META$themeMode2 = THEME_META[themeMode]) === null || _THEME_META$themeMode2 === void 0 ? void 0 : _THEME_META$themeMode2.label) || "Theme")), /*#__PURE__*/React.createElement(LangToggle, {
+  }, ((_THEME_META$themeMode2 = THEME_META[themeMode]) === null || _THEME_META$themeMode2 === void 0 ? void 0 : _THEME_META$themeMode2.label) || "Theme")), /*#__PURE__*/React.createElement("a", {
+    href: "https://schoolshield.pro/",
+    target: "_blank",
+    rel: "noopener",
+    title: "Open website",
+    style: {
+      background: T.card,
+      border: `1px solid ${T.border}`,
+      borderRadius: 20,
+      padding: "4px 11px",
+      fontSize: 12,
+      fontWeight: 600,
+      color: T.text,
+      textDecoration: "none",
+      display: "flex",
+      alignItems: "center",
+      gap: 4,
+      whiteSpace: "nowrap"
+    }
+  }, "🌐 ", /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 11
+    }
+  }, "Website")), /*#__PURE__*/React.createElement(LangToggle, {
     lang: lang,
     setLang: setLang,
     l: l
@@ -17545,6 +17652,7 @@ function SuperAdminDashboardContent({
     color: T.green,
     small: true
   }, "✓ Contacted"), /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "",
     onClick: () => deleteRequest(r.id),
     color: T.red,
     small: true,
@@ -20885,6 +20993,7 @@ function StudentsSection({
     color: T.yellow,
     small: true
   }, l("edit")), canDelete && !isViewOnly && role !== "teacher" && /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "Are you sure you want to delete this student?",
     onClick: () => deleteStudent(s.id),
     color: T.red,
     small: true
@@ -21106,6 +21215,7 @@ function HouseManager({
       fontFamily: "Outfit,sans-serif"
     }
   }), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => remove(h.id),
     style: {
       background: `${T.red}20`,
@@ -21832,6 +21942,7 @@ function StudentForm({
         flexShrink: 0
       }
     }, uploaded && /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "",
       onClick: () => setDocs(p => p.filter(x => x.name !== docKey)),
       color: T.red,
       small: true
@@ -22624,6 +22735,7 @@ function StudentForm({
         color: T.textMuted
       }
     }, doc.fileName)), /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "",
       onClick: () => setDocs(p => p.filter((_, j) => j !== i)),
       color: T.red,
       small: true
@@ -23493,6 +23605,7 @@ function TeachersSection({
       color: T.yellow,
       small: true
     }, l("edit")), ["principal", "founder", "superadmin"].includes(role) && /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "Are you sure you want to delete this teacher?",
       onClick: () => deleteTeacher(t.id),
       color: T.red,
       small: true
@@ -25679,6 +25792,7 @@ function LeavesSection({
       color: T.red,
       small: true
     }, "❌ Reject")), canManage && /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "Are you sure you want to delete this leave application?",
       onClick: () => deleteLeave(lv.id),
       color: T.red,
       small: true
@@ -26241,6 +26355,7 @@ function NoticesSection({
       marginTop: 6
     }
   }, "📅 ", n.date)), canDelete && /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "Are you sure you want to delete this notice?",
     onClick: () => deleteNotice(n.id),
     color: T.red,
     small: true
@@ -26709,6 +26824,7 @@ function FeeStructureSection({
       fontFamily: "Outfit,sans-serif"
     }
   }), form.items.length > 1 && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => removeItem(i),
     style: {
       background: T.red + "20",
@@ -26867,6 +26983,7 @@ function FeeStructureSection({
         fontWeight: 700
       }
     }, "✏️ Edit"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Delete this record?",
       onClick: () => deleteStructure(str.id),
       style: {
         background: T.red + "20",
@@ -27672,6 +27789,7 @@ function FeeInstallmentModal({
     key: t,
     value: t
   }, t))), admissionItems.length > 1 && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => removeAdmissionItem(item.id),
     style: {
       background: "#e5363620",
@@ -28478,6 +28596,7 @@ function FeeAddModal({
       width: 90
     }
   }), /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "",
     onClick: () => setFeeItems(p => p.filter((_, j) => j !== i)),
     color: T.red,
     small: true
@@ -28652,6 +28771,7 @@ function FeeEditModal({
       width: 90
     }
   }), /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "",
     onClick: () => setFeeItems(p => p.filter((_, j) => j !== i)),
     color: T.red,
     small: true
@@ -28830,6 +28950,7 @@ function MarkPaidModal({
       display: "block"
     }
   }), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: function () {
       setScreenshot("");
     },
@@ -29194,6 +29315,7 @@ function StudentFeeDetail({
       flex: 1
     }
   }, "✏️ Edit"), /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "",
     onClick: () => {
       onClose();
       onDelete();
@@ -29859,6 +29981,7 @@ function UpiSettingsCard({
       fontFamily: "Outfit,sans-serif"
     }
   }, "🔄 Change"), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: function () {
       setD(function (p) {
         return Object.assign({}, p, {
@@ -31479,6 +31602,7 @@ ${isCollegeMode ? `<tr>
         textAlign: "center"
       }
     }, "Download"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         setFees(function (p) {
           return p.map(function (x) {
@@ -32864,6 +32988,7 @@ function FeesSection({
           fontWeight: 700
         }
       }, "✏️"), /*#__PURE__*/React.createElement("button", {
+        "data-hold": "Delete this fee record? This cannot be undone.",
         onClick: () => deleteFee(f.id),
         style: {
           background: T.red + "20",
@@ -33348,6 +33473,7 @@ function FeesSection({
           gap: 8
         }
       }, /*#__PURE__*/React.createElement("button", {
+        "data-hold": "",
         onClick: function () {
           approveFeeDelete(req.id);
         },
@@ -35138,6 +35264,7 @@ function GreetingSentCard({
       fontFamily: "Outfit,sans-serif"
     }
   }, "✏️ Edit"), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "Delete this greeting record?",
     onClick: deleteEntry,
     style: {
       flex: 1,
@@ -35293,6 +35420,7 @@ function GreetingsInlineSection({
         fontFamily: "Outfit,sans-serif"
       }
     }, "✓ Read"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Delete this greeting?",
       onClick: function () {
         if (!window.confirm("Delete this greeting?")) return;
         setAlerts(function (prev) {
@@ -35994,6 +36122,7 @@ function GreetingsInlineSection({
         fontSize: 12
       }
     }, g.emoji + " " + g.name), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         setGreetings(function (prev) {
           return prev.filter(function (x) {
@@ -37600,6 +37729,7 @@ function FilteredNoticesSection({
       marginBottom: 2
     }
   }, /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: deleteAllNotices,
     style: {
       padding: "5px 14px",
@@ -37673,6 +37803,7 @@ function FilteredNoticesSection({
         marginTop: 6
       }
     }, "📅 ", n.date, n.created_by ? ` · by ${n.created_by}` : "")), canDelete && /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "Are you sure you want to delete this notice?",
       onClick: () => deleteNotice(n.id),
       color: T.red,
       small: true
@@ -38031,6 +38162,7 @@ function SafetySection({
       marginBottom: 6
     }
   }, /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: deleteAllShownAlerts,
     style: {
       padding: "5px 14px",
@@ -38118,6 +38250,7 @@ function SafetySection({
     color: T.green,
     small: true
   }, l("readAlert")), canDeleteAlert(a) && /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "Are you sure you want to delete this alert?",
     onClick: () => deleteAlert(a.id),
     color: T.red,
     small: true
@@ -40718,6 +40851,7 @@ function TransportSection({
       color: "#0ECB81",
       small: true
     }, "🛰️ Full Map"), role !== "driver" && /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "Are you sure you want to delete this bus?",
       onClick: () => deleteBus(b.id),
       color: T.red,
       small: true
@@ -41013,6 +41147,7 @@ function TransportSection({
             marginTop: 4
           }
         }, "⏰ Pickup: ", c.pickupTime, " ", c.dropTime ? `  🏠 Drop: ${c.dropTime}` : "")), /*#__PURE__*/React.createElement(Btn, {
+          "data-hold": "",
           onClick: function () {
             if (window.confirm("Remove " + c.studentName + " from this route?")) removeChildFromRoute(b.id, c.studentId);
           },
@@ -41189,6 +41324,7 @@ function TransportSection({
           fontWeight: 600
         }
       }, c.dropTime || "—")))), /*#__PURE__*/React.createElement(Btn, {
+        "data-hold": "",
         onClick: function () {
           if (window.confirm("Remove " + c.studentName + " from this route?")) removeChildFromRoute(b.id, c.studentId);
         },
@@ -43133,6 +43269,7 @@ function BusForm({
         fontFamily: "Outfit,sans-serif"
       }
     }, lib.lat ? "📡 " : "📍 ", lib.name, alreadyIn ? " ✓" : " +"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         deleteFromStopLib(lib.name);
       },
@@ -46128,6 +46265,7 @@ function TimetableSection({
         fontFamily: "Outfit,sans-serif"
       }
     }, "✏️"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: () => deletePeriod(i),
       style: {
         background: T.red + "20",
@@ -46411,6 +46549,7 @@ function CanteenSection({
       fontFamily: "Outfit,sans-serif"
     }
   }, "✏️ Edit"), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => deleteItem(i),
     style: {
       background: "none",
@@ -47098,6 +47237,7 @@ function GallerySection({
     color: T.yellow,
     small: true
   }, "✏️"), /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "Delete?",
     onClick: () => {
       if (!window.confirm("Delete?")) return;
       setGallery(p => p.filter(x => x.id !== g.id));
@@ -47701,6 +47841,7 @@ function ActivityCelebrationSection({
         display: "block"
       }
     }), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         removeActMedia(mi);
       },
@@ -48011,6 +48152,7 @@ function ActivityCelebrationSection({
         textAlign: "center"
       }
     }, "⬇️ Download"), canAdd && (canDeleteAny || a.addedByName === (loggedInUser && loggedInUser.name || "")) && /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "Delete karein?",
       onClick: function () {
         deleteActivity(a.id);
       },
@@ -48344,6 +48486,7 @@ function ActivityCelebrationSection({
         color: T.textMuted
       }
     }, ccTimeStr(c.createdAt)), canDeleteThis && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Delete this message?",
       onClick: function () {
         deleteClassMsg(c.id);
       },
@@ -48415,6 +48558,7 @@ function ActivityCelebrationSection({
         display: "block"
       }
     }), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         removeCCMedia(mi);
       },
@@ -48758,6 +48902,7 @@ function HomeworkSection({
         fontFamily: "Outfit,sans-serif"
       }
     }, "✏️"), canDelete && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Are you sure you want to delete this homework?",
       onClick: function () {
         deleteHW(h.id);
       },
@@ -49300,6 +49445,7 @@ function HWSubmitForm({
       border: `1px solid ${T.border}`
     }
   }), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => setFiles(p => p.filter((_, j) => j !== i)),
     style: {
       position: "absolute",
@@ -49332,6 +49478,7 @@ function HWSubmitForm({
       color: T.accent
     }
   }, "📎 ", f.name), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => setFiles(p => p.filter((_, j) => j !== i)),
     style: {
       background: "none",
@@ -49832,6 +49979,7 @@ function HWForm({
         color: T.textMuted
       }
     }, a.size)), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: () => removeAttachment(i),
       style: {
         background: `${T.red}20`,
@@ -50237,6 +50385,7 @@ function CertList({
     small: true,
     outline: true
   }, "✏️ Edit"), canApprove && /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "",
     onClick: () => onDelete(c.id),
     color: "#F75555",
     small: true,
@@ -53080,6 +53229,7 @@ function LettersCertificatesSection({
       fontFamily: "Outfit,sans-serif"
     }
   }, "📤 ", currentSchool && currentSchool.letterheadImage ? "Change" : "Upload", " Header"), currentSchool && currentSchool.letterheadImage && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => updateSchoolField("letterheadImage", ""),
     style: {
       background: `${T.red}15`,
@@ -53138,6 +53288,7 @@ function LettersCertificatesSection({
       fontFamily: "Outfit,sans-serif"
     }
   }, "📤 ", currentSchool && currentSchool.letterheadWatermark ? "Change" : "Upload", " Watermark"), currentSchool && currentSchool.letterheadWatermark && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => updateSchoolField("letterheadWatermark", ""),
     style: {
       background: `${T.red}15`,
@@ -54810,6 +54961,7 @@ function ParentProfileSection({
       fontSize: 10
     }
   }, "📷")), photos.fatherPhoto && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => {
       const updated = {
         ...photos,
@@ -55000,6 +55152,7 @@ function ParentProfileSection({
       fontSize: 10
     }
   }, "📷")), photos.motherPhoto && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => {
       const updated = {
         ...photos,
@@ -56340,6 +56493,7 @@ function MedicalsSection({
     color: T.green,
     small: true
   }, "✅ Mark Given"), (isParent || isPrincipal) && /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "Are you sure you want to delete this medical record?",
     onClick: () => deleteMedical(m.id),
     color: T.red,
     small: true
@@ -57103,6 +57257,7 @@ function AllPickupSection({
       fontWeight: 700
     }
   }, "❌ Rejected by parent")), /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "",
     onClick: () => {
       setPickups(px => px.filter(x => x.id !== p.id));
       toast("Removed", "success");
@@ -57373,6 +57528,7 @@ function AllPickupSection({
       marginTop: 2
     }
   }, "Added by: ", p.addedBy || "parent")), isParent && /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "",
     onClick: () => {
       setPickups(px => px.filter(x => x.id !== p.id));
       toast("Removed", "success");
@@ -64066,6 +64222,7 @@ function SportsAchievementSection({
         marginTop: 4
       }
     }, "📅 ", a.date)), canAdd && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         deleteAch(a.id);
       },
@@ -64690,6 +64847,7 @@ function AlumniSection({
         fontFamily: "Outfit,sans-serif"
       }
     }, "✏️"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         deleteAlumni(a.id);
       },
@@ -65106,6 +65264,7 @@ function GroupFounderModal({
         fontFamily: "Outfit,sans-serif"
       }
     }, "✏️"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         handleDelete(a.id);
       },
@@ -65937,6 +66096,7 @@ function SchoolsSection({
       color: "#8B5CF6",
       small: true
     }, "🧩 Manage Features"), /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "⚠️ Are you sure? This will permanently delete this school and ALL its data. This cannot be undone!",
       onClick: () => deleteSchool(s.id),
       color: T.red,
       small: true
@@ -66362,6 +66522,7 @@ function SchoolsSection({
           marginLeft: 8
         }
       }, p.date, p.note ? " · " + p.note : "")), /*#__PURE__*/React.createElement("button", {
+        "data-hold": "",
         onClick: () => deletePayment(s.id, p.id),
         style: {
           background: "none",
@@ -67267,6 +67428,7 @@ function SchoolForm({
       fontWeight: 700
     }
   }, "Logo uploaded!"), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: function () {
       setD(function (p) {
         return {
@@ -68051,6 +68213,7 @@ function EntryDetailModal({
       fontFamily: "Outfit,sans-serif"
     }
   }, "✏️ Edit"), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "Are you sure you want to delete this entry?",
     onClick: () => {
       if (window.confirm("Are you sure you want to delete this entry?")) {
         onDelete(entry.id);
@@ -68294,6 +68457,7 @@ function ExpenseBulkModal({
       fontFamily: "Outfit,sans-serif"
     }
   }), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => removeRow(i),
     style: {
       background: "none",
@@ -69211,6 +69375,7 @@ ${vouchers}</REQUESTDATA>
         fontFamily: "Outfit,sans-serif"
       }
     }, "✏️"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Are you sure you want to delete this entry?",
       onClick: () => deleteEntry(e.id),
       style: {
         background: "#F7555520",
@@ -73385,6 +73550,7 @@ function UnifiedCalendarSection({
       cursor: "pointer"
     }
   }, "Edit"), canEditEvents && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "Are you sure you want to delete this event?",
     onClick: function () {
       deleteEvent(eventDetailModal.id);
       setEventDetailModal(null);
@@ -74457,6 +74623,7 @@ function EventCard({
       fontFamily: "Outfit,sans-serif"
     }
   }, "✏️"), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: onDelete,
     style: {
       background: "#F7555520",
@@ -75770,6 +75937,7 @@ function EmployeesSection({
     color: T.purple,
     small: true
   }, "🪪 ID Card"), /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "Are you sure you want to delete this employee?",
     onClick: () => deleteEmp(emp.id),
     color: T.red,
     small: true
@@ -76036,6 +76204,7 @@ function EmployeesSection({
           fontFamily: "Outfit,sans-serif"
         }
       }, "✏️"), /*#__PURE__*/React.createElement("button", {
+        "data-hold": "",
         onClick: () => {
           if (window.confirm("Are you sure you want to delete payment record for " + emp.name + "?")) {
             var _updatedLog3 = Object.assign({}, salaryPaidLog);
@@ -76839,6 +77008,7 @@ function EmployeesSection({
           fontFamily: "Outfit,sans-serif"
         }
       }, "✏️ Edit"), /*#__PURE__*/React.createElement("button", {
+        "data-hold": "",
         onClick: () => {
           if (window.confirm("Are you sure you want to delete payment record for " + emp.name + "?")) {
             var _updatedLog3 = Object.assign({}, salaryPaidLog);
@@ -77137,6 +77307,7 @@ function EmployeeForm({
       cursor: "pointer"
     }
   }, "Upload Photo"), form.photo && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => set("photo", null),
     style: {
       marginLeft: 8,
@@ -79267,6 +79438,7 @@ function PlatformFinancesSection({
       color: e.type === "income" ? T.green : T.red
     }
   }, e.type === "income" ? "+" : "-", "₹", (e.amount || 0).toLocaleString()), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => del(e.id),
     style: {
       background: "none",
@@ -79570,6 +79742,7 @@ function VisitFollowUpsSection({
       small: true,
       outline: true
     }, "✏️ Edit"), /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "",
       onClick: () => del(v.id),
       color: T.red,
       small: true,
@@ -79896,6 +80069,7 @@ function DiscountsSection({
     color: dc.active ? T.yellow : T.green,
     small: true
   }, dc.active ? "Disable" : "Enable"), /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "",
     onClick: () => deleteDiscount(dc.id),
     color: T.red,
     small: true
@@ -81762,6 +81936,7 @@ function AccountsSection({
       color: acc.active ? T.red : T.green,
       small: true
     }, acc.active ? "Deactivate" : "Activate"), /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "",
       onClick: () => deleteAcc(acc.id),
       color: T.red,
       small: true
@@ -83013,11 +83188,13 @@ function Btn({
   full,
   small,
   style,
-  disabled
+  disabled,
+  "data-hold": dataHold
 }) {
   return /*#__PURE__*/React.createElement("button", {
     onClick: onClick,
     disabled: disabled,
+    "data-hold": dataHold,
     style: {
       background: outline ? "none" : `${color}20`,
       border: `1.5px solid ${color}40`,
@@ -86043,6 +86220,7 @@ function ClassSettingsSection({
       gap: 10
     }
   }, /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => handleDelete(deleteIdx),
     style: {
       flex: 1,
@@ -87253,6 +87431,7 @@ function DataManagerSection({
         cursor: "pointer"
       }
     }, "✕ Cancel"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: () => {
         isAll ? clearAll() : (item.clear(), toast(item.label + " clear ho gaya!", "success"), setConfirmKey(null));
       },
@@ -87396,6 +87575,7 @@ function DataManagerSection({
       color: T.accent
     }
   }, students.filter((s, i, a) => a.findIndex(x => x.name === s.name && x.class === s.class) === i).length), " unique / ", /*#__PURE__*/React.createElement("b", null, students.length), " total")), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => {
       const clean = deduplicateStudents(students);
       const removed = students.length - clean.length;
@@ -87469,6 +87649,7 @@ function DataManagerSection({
     const inTeachers = teachers.some(t => t.name === name && sameId(t.schoolId, mySchoolId));
     return !inStudents && !inTeachers;
   }).length), " alerts")), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => {
       const myStudentNames = new Set(students.filter(s => sameId(s.schoolId, mySchoolId)).map(s => {
         var _s$name5;
@@ -89267,6 +89448,7 @@ function LibrarySection({
         textAlign: "center"
       }
     }, /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         setBulkRows(function (p) {
           return p.filter(function (_, j) {
@@ -89806,6 +89988,7 @@ function LibrarySection({
         textAlign: "center"
       }
     }, "Download"), canEdit && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: () => deleteBook(book.id),
       style: {
         background: T.red + "18",
@@ -92347,6 +92530,7 @@ function DisciplineReportSection({
         color: T.textMuted
       }
     }, "By: ", d.addedBy)), canEdit && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: () => deleteLog(d.id),
       style: {
         background: T.red + "18",
@@ -92769,6 +92953,7 @@ function DisciplineReportSection({
         color: T.textMuted
       }
     }, "By: ", d.addedBy)), canEdit && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: () => deleteLog(d.id),
       style: {
         background: T.red + "18",
@@ -96189,6 +96374,7 @@ function ExamSection({
     return !SUBJECTS_LIST.includes(s);
   }).map(function (s) {
     return /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       key: s,
       onClick: function () {
         toggleSubject(s);
@@ -97068,6 +97254,7 @@ function ExamSection({
             fontWeight: 700
           }
         }, "✏️ Edit"), /*#__PURE__*/React.createElement("button", {
+          "data-hold": "Are you sure you want to delete this exam?",
           onClick: function (e) {
             e.stopPropagation();
             doDelete(exam.id);
@@ -97804,6 +97991,7 @@ function RoomManagerModal({
         color: T.textMuted
       }
     }, r.students.length, "/", r.capacity), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         removeRoom(i);
       },
@@ -99445,6 +99633,7 @@ function ExamDutySection({
         fontStyle: "italic"
       }
     }, "💬 ", d.note)), isPrincipal && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: () => deleteDuty(d.id),
       style: {
         background: T.red + "18",
@@ -101571,6 +101760,7 @@ function ExamResultsSection({
             overflow: "hidden"
           }
         }, "Page ", fi + 1), /*#__PURE__*/React.createElement("button", {
+          "data-hold": "",
           onClick: function () {
             removeUploadPage(fi);
           },
@@ -101824,6 +102014,7 @@ function ExamResultsSection({
               overflow: "hidden"
             }
           }, "Pg ", fi + 1), /*#__PURE__*/React.createElement("button", {
+            "data-hold": "",
             onClick: function () {
               removeUploadPage(fi);
             },
@@ -104112,6 +104303,7 @@ function ParentFeedbackSection({
         fontFamily: "Outfit,sans-serif"
       }
     }, "✏️"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         deletePoll(poll.id);
       },
@@ -104827,6 +105019,7 @@ function ParentFeedbackSection({
           fontWeight: 700
         }
       }, "✓"), /*#__PURE__*/React.createElement("button", {
+        "data-hold": "",
         onClick: function () {
           deleteFeedback(fb.id);
         },
@@ -105108,6 +105301,7 @@ function ParentFeedbackSection({
       placeholder: "Option " + (i + 1),
       style: optInp
     }), pollOpts.length > 2 && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         setPollOpts(pollOpts.filter(function (_, j) {
           return j !== i;
@@ -106025,6 +106219,7 @@ function SyllabusSection({
         cursor: "pointer"
       }
     }, "✏️ Edit"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Delete this syllabus entry?",
       onClick: () => handleDelete(s.id),
       style: {
         padding: "6px 12px",
@@ -106796,6 +106991,7 @@ function LeadershipEditor({
       color: T.accent
     }
   }, c.designation), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => saveCards(cards.filter(x => x.id !== c.id)),
     style: {
       fontSize: 9,
@@ -107223,6 +107419,7 @@ function CircularsTab({
       marginTop: 4
     }
   }, "🔗 Link dekhein →")), isPrincipal && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => setPg(p => ({
       ...p,
       circulars: (p.circulars || []).filter(x => x.id !== c.id)
@@ -107453,6 +107650,7 @@ function HelpDeskTab({
       marginTop: 4
     }
   }, "🕐 ", d.timing)), isPrincipal && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => setPg(p => ({
       ...p,
       helpdesks: (p.helpdesks || []).filter(x => x.id !== d.id)
@@ -107927,6 +108125,7 @@ function FacultyWidget(props) {
         position: "relative"
       }
     }, isPrincipal && !f.isAuto && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         del(f.id);
       },
@@ -108132,6 +108331,7 @@ function VideosWidget(props) {
         position: "relative"
       }
     }, isPrincipal && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         del(v.id);
       },
@@ -108674,6 +108874,7 @@ function SchoolPageGalleryTab({
       justifyContent: "center"
     }
   }, "✏️"), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "Yeh photo delete karein?",
     onClick: () => deletePhoto(item.id),
     style: {
       width: 26,
@@ -109266,6 +109467,7 @@ function SchoolPageSection({
       cursor: "pointer"
     }
   }, "➕ Add Slide"), bannerSlides.length > 1 && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: function () {
       removeSlide(slideIdx % bannerSlides.length);
     },
@@ -109440,6 +109642,7 @@ function SchoolPageSection({
     },
     onChange: handleCoverPhoto
   }), schoolCoverPhoto && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: function () {
       ctx.setSchools(function (prev) {
         var arr = Array.isArray(prev) ? prev : Object.values(prev || {});
@@ -110045,6 +110248,7 @@ function SchoolPageSection({
       lineHeight: 1.5
     }
   }, ach.desc)), isPrincipal && /*#__PURE__*/React.createElement(Btn, {
+    "data-hold": "",
     onClick: () => delAch(ach.id),
     color: T.red,
     small: true
@@ -110172,6 +110376,7 @@ function SchoolPageSection({
       color: T.text
     }
   }, fac.name), isPrincipal && /*#__PURE__*/React.createElement("button", {
+    "data-hold": "",
     onClick: () => delFac(fac.id),
     style: {
       position: "absolute",
@@ -114083,6 +114288,7 @@ function AdmissionEnquirySection({
         fontFamily: "Outfit,sans-serif"
       }
     }, "🖨️ Print"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Delete this enquiry record?",
       onClick: function () {
         handleDelete(enq.id);
       },
@@ -114870,6 +115076,7 @@ function VacanciesSection({
       color: T.surface,
       small: true
     }, "✏️ Edit"), /*#__PURE__*/React.createElement(Btn, {
+      "data-hold": "Delete this vacancy? Its applications will remain on record.",
       onClick: function () {
         handleDeleteVacancy(v.id);
       },
@@ -117939,6 +118146,7 @@ function WebcamSection({
         fontSize: 12
       }
     }, activeCam === cam.id ? "⏹ Band Karo" : "▶ Dekho"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Are you sure you want to delete this camera?",
       onClick: () => deleteCamera(cam.id),
       style: {
         background: T.red + "18",
@@ -121181,6 +121389,7 @@ function TripDetailView({
       cursor: "pointer"
     }
   }, "✏️ Edit Trip"), /*#__PURE__*/React.createElement("button", {
+    "data-hold": "Are you sure you want to delete this trip? This is permanent.",
     onClick: () => {
       if (!window.confirm("Are you sure you want to delete this trip? This is permanent.")) return;
       saveTrips(trips.filter(t => t.id !== trip.id));
@@ -122097,6 +122306,7 @@ function OnlineClassesSection({
         fontSize: 12
       }
     }, "✏️"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: () => deleteClass(item.id),
       style: {
         padding: "5px 10px",
@@ -123718,6 +123928,7 @@ function MeetingManagerSection({
         fontWeight: 700
       }
     }, "✏️"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Are you sure you want to delete this meeting?",
       onClick: function () {
         handleDelete(m.id);
       },
@@ -124085,6 +124296,7 @@ function MeetingManagerSection({
         fontFamily: "Outfit,sans-serif"
       }
     }, "✏️"), /*#__PURE__*/React.createElement("button", {
+      "data-hold": "",
       onClick: function () {
         deletePtm(ptm.id);
       },
@@ -125998,6 +126210,7 @@ function InventorySection({
         fontFamily: "Outfit,sans-serif"
       }
     }, "Edit"), isPrincipal && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Delete?+",
       onClick: function () {
         if (window.confirm("Delete?+")) {
           saveItems((items || []).filter(function (i) {
@@ -126293,6 +126506,7 @@ function InventorySection({
         fontFamily: "Outfit,sans-serif"
       }
     }, "Edit"), isPrincipal && /*#__PURE__*/React.createElement("button", {
+      "data-hold": "Delete?+",
       onClick: function () {
         if (window.confirm("Delete?+")) {
           saveItems((items || []).filter(function (i) {
