@@ -44267,6 +44267,15 @@ function ttSuggest(o) {
   });
   var main = ["mathematics", "english", "hindi", "science", "socialstudies", "physics", "chemistry", "biology", "accountancy"];
   var prev = null;
+  var assignedFor = {};
+  teachers.forEach(function (t) {
+    var ticked = ((cfg.teacherClasses || {})[String(t.id)] || []).indexOf(cls) !== -1;
+    if (!ticked && !ssHasClass(t, cls)) return;
+    ttTeacherSubjects(t).forEach(function (sub) {
+      var k = ttCanon(sub);
+      (assignedFor[k] = assignedFor[k] || []).push(ttName(t.name));
+    });
+  });
   return slots.map(function (slot, idx) {
     var filled = existing.find(function (p) {
       var a = ttMin(p.startTime),
@@ -44298,6 +44307,10 @@ function ttSuggest(o) {
           score: score
         });
       });
+    });
+    options = options.filter(function (x) {
+      var own = assignedFor[ttCanon(x.subject)];
+      return !own || own.indexOf(ttName(x.teacher)) !== -1;
     });
     options.sort(function (a, b) {
       return b.score - a.score || a.key.localeCompare(b.key);
@@ -44766,6 +44779,52 @@ function ttHolidays(events, schoolId, week) {
   });
   return out;
 }
+/* fill every empty slot of the given days; existing periods are never changed */
+function ttFill(entries, teachers, cls, days, cfg, slots) {
+  var work = entries.slice(),
+    added = {},
+    missed = 0;
+  days.forEach(function (day) {
+    var rows = ttSuggest({
+      entries: work,
+      teachers: teachers,
+      cls: cls,
+      day: day,
+      cfg: cfg,
+      slots: slots
+    });
+    missed += rows.filter(function (r) {
+      return !r.filled && !r.pick;
+    }).length;
+    var list = rows.filter(function (r) {
+      return r.pick;
+    }).map(function (r) {
+      return {
+        subject: r.pick.subject,
+        teacher: r.pick.teacher,
+        room: cls + " Room",
+        startTime: tt12(r.slot.start),
+        endTime: tt12(r.slot.end)
+      };
+    });
+    if (!list.length) return;
+    added[day] = list;
+    var i = work.findIndex(function (e) {
+      return e.class === cls && e.day === day;
+    });
+    if (i >= 0) work[i] = Object.assign({}, work[i], {
+      periods: (work[i].periods || []).concat(list)
+    });else work.push({
+      class: cls,
+      day: day,
+      periods: list
+    });
+  });
+  return {
+    added: added,
+    missed: missed
+  };
+}
 function ttListData(entries, classes, days, cfg) {
   var slots = cfg.timing && !ttSlots(cfg.timing).error ? ttSlots(cfg.timing) : null;
   return classes.map(function (cls) {
@@ -45035,7 +45094,8 @@ function PeriodFormModal({
   roomList,
   teachers,
   selClass,
-  busyIn
+  busyIn,
+  pickTeacher
 }) {
   const [sub, setSub] = React.useState((period === null || period === void 0 ? void 0 : period.subject) || "Mathematics");
   const [customSub, setCustomSub] = React.useState("");
@@ -45048,7 +45108,7 @@ function PeriodFormModal({
       return [];
     }
   });
-  const allSubjects = [...SUBJECTS, ...extraSubjects.filter(s => !SUBJECTS.includes(s))];
+  const allSubjects = Array.from(new Set([...SUBJECTS, ...extraSubjects, ...(period !== null && period !== void 0 && period.subject ? [period.subject] : [])]));
   const addCustomSubject = () => {
     const s = customSub.trim();
     if (!s) return;
@@ -45088,7 +45148,7 @@ function PeriodFormModal({
     return `${h12}:${String(m).padStart(2, "0")} ${ampm}`;
   };
   return /*#__PURE__*/React.createElement(ModalBox, {
-    title: period !== null && period !== void 0 && period.subject ? "Edit Period" : "Add Period",
+    title: period !== null && period !== void 0 && period.subject && !(period !== null && period !== void 0 && period.isNew) ? "Edit Period" : "Add Period",
     onClose: onClose
   }, /*#__PURE__*/React.createElement(FormField, {
     label: "Subject"
@@ -45143,7 +45203,7 @@ function PeriodFormModal({
     value: sub,
     onChange: v => {
       setSub(v);
-      setTeacher("");
+      setTeacher(pickTeacher ? pickTeacher(v, fmt12(startTime), fmt12(endTime)) : "");
     },
     options: allSubjects
   }), /*#__PURE__*/React.createElement("button", {
@@ -45376,16 +45436,108 @@ function TimetableSection({
   };
   const timing = cfg.timing && !ttSlots(cfg.timing).error ? ttSlots(cfg.timing) : null;
   const nextSlot = function () {
-    if (!timing) return undefined;
-    var free = timing.slots.find(function (sl) {
-      return !periodsRef.current.some(function (p) {
+    var now = periodsRef.current;
+    var free = timing && timing.slots.find(function (sl) {
+      return !now.some(function (p) {
         return ttMin(p.startTime) < sl.end && ttMin(p.endTime) > sl.start;
       });
     });
-    return free ? {
+    if (!free) {
+      var last = Math.max.apply(null, [0].concat(now.map(function (p) {
+        return ttMin(p.endTime) || 0;
+      })));
+      if (!last) return undefined;
+      var len = cfg.timing && +cfg.timing.periodMin || 45;
+      return {
+        isNew: true,
+        startTime: tt12(last),
+        endTime: tt12(last + len)
+      };
+    }
+    var row = ttSuggest({
+      entries: ttRef.current,
+      teachers: myTeachers,
+      cls: selClass,
+      day: selDay,
+      cfg: cfg,
+      slots: timing.slots
+    }).find(function (r) {
+      return r.slot.start === free.start;
+    });
+    var pick = row && row.pick;
+    return {
+      isNew: true,
       startTime: tt12(free.start),
-      endTime: tt12(free.end)
-    } : undefined;
+      endTime: tt12(free.end),
+      subject: pick ? pick.subject : undefined,
+      teacher: pick ? pick.teacher : "",
+      room: selClass + " Room"
+    };
+  };
+  const pickTeacher = function (subject, startTime, endTime) {
+    var a = ttMin(startTime),
+      b = ttMin(endTime);
+    if (a === null || b === null) return "";
+    var row = ttSuggest({
+      entries: ttRef.current,
+      teachers: myTeachers,
+      cls: selClass,
+      day: selDay,
+      cfg: Object.assign({}, cfg, {
+        classSubjects: {}
+      }),
+      slots: [{
+        start: a,
+        end: b
+      }]
+    })[0];
+    var hit = row && (row.options || []).find(function (o) {
+      return ttCanon(o.subject) === ttCanon(subject);
+    });
+    return hit ? hit.teacher : "";
+  };
+  const autoFill = function (days, label) {
+    if (!timing) {
+      toast("Pehle School Timing save karein", "error");
+      return;
+    }
+    var res = ttFill(ttRef.current, myTeachers, selClass, days, cfg, timing.slots);
+    var changed = Object.keys(res.added);
+    var total = changed.reduce(function (n, d) {
+      return n + res.added[d].length;
+    }, 0);
+    if (!total) {
+      toast(res.missed ? "Koi teacher free nahi mila. Teachers ke Subject aur Class check karein." : "Sabhi periods pehle se bhare hain", res.missed ? "error" : "success");
+      return;
+    }
+    if (!window.confirm(selClass + " - " + label + ": " + total + " periods will be added automatically." + (res.missed ? " " + res.missed + " slots will stay empty (no free teacher)." : "") + " Continue?")) return;
+    var sid = loggedInUser && loggedInUser.schoolId || mySchoolId;
+    setTimetable(function (p) {
+      var next = (p || []).slice();
+      changed.forEach(function (day, k) {
+        var i = next.findIndex(function (t) {
+          return String(t.schoolId) === String(mySchoolId) && t.class === selClass && t.day === day;
+        });
+        if (i >= 0) next[i] = Object.assign({}, next[i], {
+          periods: (next[i].periods || []).concat(res.added[day]),
+          published: false
+        });else next.push({
+          id: Date.now() + k,
+          class: selClass,
+          day: day,
+          periods: res.added[day],
+          schoolId: sid,
+          published: false
+        });
+      });
+      return next;
+    });
+    if (res.added[selDay]) res.added[selDay].forEach(function (d, i, l) {
+      if (l.findIndex(function (x) {
+        return x.teacher === d.teacher;
+      }) === i) notifyTeacherOfPeriod(d.teacher);
+    });
+    toast(total + " periods added", "success");
   };
   var _ttmp = loggedInUser ? loggedInUser.vpPermissions || loggedInUser.staffPermissions || loggedInUser.receptionPermissions || loggedInUser.accountantPermissions || loggedInUser.coordinatorPermissions || loggedInUser.transportHeadPermissions || [] : [];
   const canEdit = ["principal", "founder", "vice_principal", "superadmin"].includes(role) || hasPermEdit(_ttmp, "timetable");
@@ -45514,6 +45666,7 @@ function TimetableSection({
     teachers: teachers,
     selClass: selClass,
     busyIn: busyIn,
+    pickTeacher: pickTeacher,
     onClose: () => setModal(null),
     onSave: data => {
       if (!trySave(data, -1)) return;
@@ -45529,6 +45682,7 @@ function TimetableSection({
     teachers: teachers,
     selClass: selClass,
     busyIn: busyIn,
+    pickTeacher: pickTeacher,
     onClose: () => setModal(null),
     onSave: data => {
       if (!trySave(data, i)) return;
@@ -45761,7 +45915,22 @@ function TimetableSection({
       background: "#fff",
       transition: "left .2s"
     }
-  }))), /*#__PURE__*/React.createElement("div", {
+  }))), canEdit && timing && /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      marginBottom: 14
+    }
+  }, /*#__PURE__*/React.createElement(Btn, {
+    onClick: () => autoFill([selDay], selDay),
+    color: T.accent,
+    full: true
+  }, "⚡ ", selDay, " auto bharein"), /*#__PURE__*/React.createElement(Btn, {
+    onClick: () => autoFill(DAYS, "whole week"),
+    color: T.accent,
+    outline: true,
+    full: true
+  }, "⚡ Poora hafta")), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: 8,
