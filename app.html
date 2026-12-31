@@ -85,6 +85,11 @@ h.classList.toggle("ss-bold", !!bold);
 };
 css += 'html.ss-font body,html.ss-font body *:not([data-ssfont]){font-family:var(--ss-font),sans-serif!important;}';
 css += 'html.ss-bold body,html.ss-bold body *{font-weight:700!important;}';
+// header ki chalti line: laptop par chaudi
+css += '.ss-ticker{height:calc(34px * var(--fz,1))!important;}';
+css += '@media(min-width:768px){.ss-ticker{height:calc(48px * var(--fz,1))!important;}.ss-ticker .ss-ticker-text{font-size:calc(17px * var(--fz,1))!important;}}';
+// mobile: koi cheez screen se bahar na jaye
+css += '@media(max-width:600px){[style*="display: grid"]:not([style*="grid-template-columns"]){grid-template-columns:minmax(0,1fr);}[style*="display: grid"]>*{min-width:0;}.ss-stu-card{flex-wrap:wrap;}.ss-stu-info{flex:1 1 150px!important;min-width:0;overflow-wrap:break-word;}.ss-stu-actions{flex:1 1 100%!important;align-items:flex-start!important;}.ss-stu-actions button{max-width:100%;}}';
 window.ssSetFontScale = function(v){ userScale = Number(v) || 1; apply(); };
 document.addEventListener("DOMContentLoaded", function(){
 var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st); apply();
@@ -14919,6 +14924,7 @@ function TopBar({
     if (allItems.length === 0) return null;
     const tickerText = allItems.map(item => `${item.icon}  ${item.text}`).join("     ✦     ");
     return /*#__PURE__*/React.createElement("div", {
+      className: "ss-ticker",
       style: {
         background: "linear-gradient(90deg,#1a1a2e,#16213e,#1a1a2e)",
         borderBottom: "1px solid #ffffff10",
@@ -14985,6 +14991,7 @@ function TopBar({
         pointerEvents: "none"
       }
     }), /*#__PURE__*/React.createElement("div", {
+      className: "ss-ticker-text",
       style: {
         display: "inline-block",
         whiteSpace: "nowrap",
@@ -17518,7 +17525,7 @@ function AnalyticsDashboard({
   }, "📊 Analytics"), role !== "superadmin" && /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
-      gridTemplateColumns: "1fr 1fr",
+      gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,240px),1fr))",
       gap: 12,
       marginBottom: 14
     }
@@ -17665,6 +17672,7 @@ function AnalyticsDashboard({
       key: m.label,
       style: {
         flex: 1,
+        minWidth: 0,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -17702,7 +17710,7 @@ function AnalyticsDashboard({
   }, "Add paidDate in fee records"))), role !== "superadmin" && /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
-      gridTemplateColumns: "1fr 1fr 1fr",
+      gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,140px),1fr))",
       gap: 12,
       marginBottom: 14
     }
@@ -20952,6 +20960,7 @@ function StudentsSection({
     }
   }, (search ? filtered : classStudents).map(s => /*#__PURE__*/React.createElement(Card, {
     key: s.id,
+    className: "ss-stu-card",
     style: {
       padding: 16,
       display: "flex",
@@ -20983,6 +20992,7 @@ function StudentsSection({
       fontSize: 28
     }
   }, s.photo)), /*#__PURE__*/React.createElement("div", {
+    className: "ss-stu-info",
     style: {
       flex: 1
     }
@@ -21160,6 +21170,7 @@ function StudentsSection({
   }, "📇 Samagra"), s.aparId && /*#__PURE__*/React.createElement(Badge, {
     color: T.green
   }, "🆔 APAR"))), /*#__PURE__*/React.createElement("div", {
+    className: "ss-stu-actions",
     style: {
       display: "flex",
       gap: 6,
@@ -34497,6 +34508,7 @@ function FeesSection({
   }, "+ Extra Charges")), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
+      gridTemplateColumns: "minmax(0,1fr)",
       gap: 6
     }
   }, classWiseTotals.map(([cls, v]) => {
@@ -34521,15 +34533,19 @@ function FeesSection({
     }, /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
+        flexWrap: "wrap",
         justifyContent: "space-between",
         alignItems: "center",
+        gap: 6,
         marginBottom: 4
       }
     }, /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
+        flexWrap: "wrap",
         alignItems: "center",
-        gap: 8
+        gap: 8,
+        minWidth: 0
       }
     }, /*#__PURE__*/React.createElement("span", {
       style: {
@@ -34559,7 +34575,9 @@ function FeesSection({
       style: {
         display: "flex",
         alignItems: "center",
-        gap: 8
+        gap: 8,
+        marginLeft: "auto",
+        whiteSpace: "nowrap"
       }
     }, /*#__PURE__*/React.createElement("span", {
       style: {
@@ -34576,7 +34594,9 @@ function FeesSection({
     }, "▾"))), /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
+        flexWrap: "wrap",
         justifyContent: "space-between",
+        gap: 6,
         marginBottom: 5
       }
     }, /*#__PURE__*/React.createElement("span", {
@@ -34685,8 +34705,10 @@ function FeesSection({
       }, /*#__PURE__*/React.createElement("div", {
         style: {
           display: "flex",
+          flexWrap: "wrap",
           justifyContent: "space-between",
           alignItems: "center",
+          gap: 4,
           marginBottom: 2
         }
       }, /*#__PURE__*/React.createElement("p", {
@@ -46537,19 +46559,24 @@ function TimetableSection({
   }))), canEdit && timing && /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
+      flexWrap: "wrap",
       gap: 8,
       marginBottom: 14
     }
   }, /*#__PURE__*/React.createElement(Btn, {
     onClick: () => autoFill([selDay], selDay),
     color: T.accent,
-    full: true
-  }, "⚡ ", selDay, " auto bharein"), /*#__PURE__*/React.createElement(Btn, {
+    style: {
+      flex: "1 1 160px"
+    }
+  }, "⚡ Auto-fill ", selDay), /*#__PURE__*/React.createElement(Btn, {
     onClick: () => autoFill(DAYS, "whole week"),
     color: T.accent,
     outline: true,
-    full: true
-  }, "⚡ Poora hafta")), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: "1 1 160px"
+    }
+  }, "⚡ Auto-fill whole week")), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: 8,
@@ -83643,10 +83670,12 @@ function Card({
   children,
   style,
   id,
-  onClick
+  onClick,
+  className
 }) {
   return /*#__PURE__*/React.createElement("div", {
     id: id,
+    className: className,
     onClick: onClick,
     style: {
       background: T.card,
