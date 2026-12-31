@@ -5987,6 +5987,13 @@ function App() {
       return null;
     }
   });
+  const [teacherClassPick, setTeacherClassPick] = useState(function () {
+    try {
+      return localStorage.getItem("ss_teacher_class") || "";
+    } catch (e) {
+      return "";
+    }
+  });
   const [loggedInUser, setLoggedInUserState] = useState(() => {
     try {
       const s = localStorage.getItem("ss_session_user");
@@ -7218,6 +7225,24 @@ input, select, textarea { font-family: 'Outfit', sans-serif; }
     decisionHistory,
     setDecisionHistory
   };
+  if (role === "teacher" && loggedInUser) {
+    var myRec = ssFindTeacher(loggedInUser, teachers, mySchoolId);
+    var myList = ssClassList(myRec || loggedInUser);
+    if (myList.length > 1) {
+      var activeClass = myList.indexOf(teacherClassPick) !== -1 ? teacherClassPick : myList[0];
+      ctx.loggedInUser = Object.assign({}, loggedInUser, {
+        assignedClass: activeClass,
+        activeClass: activeClass,
+        assignedClasses: myList
+      });
+      ctx.pickTeacherClass = function (c) {
+        setTeacherClassPick(c);
+        try {
+          localStorage.setItem("ss_teacher_class", c);
+        } catch (e) {}
+      };
+    }
+  }
   if (currentSchool && currentSchool.type === "college" && role !== "superadmin") {
     return /*#__PURE__*/React.createElement(CollegePortal, {
       ctx: ctx,
@@ -7264,7 +7289,11 @@ input, select, textarea { font-family: 'Outfit', sans-serif; }
       padding: "16px 16px 80px 16px",
       WebkitOverflowScrolling: "touch"
     }
-  }, /*#__PURE__*/React.createElement(MainContent, {
+  }, /*#__PURE__*/React.createElement(TeacherClassBar, {
+    user: ctx.loggedInUser,
+    onPick: ctx.pickTeacherClass
+  }), /*#__PURE__*/React.createElement(MainContent, {
+    key: ctx.loggedInUser && ctx.loggedInUser.activeClass || "one",
     section: activeSection,
     ctx: ctx
   })), /*#__PURE__*/React.createElement(Sidebar, {
@@ -10415,7 +10444,10 @@ function CollegePortal({
     },
     onTouchMove: onTileTouchMove,
     onTouchEnd: onTileTouchEnd
-  }, /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement(TeacherClassBar, {
+    user: ctx.loggedInUser,
+    onPick: ctx.pickTeacherClass
+  }), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       justifyContent: "space-between",
@@ -10578,7 +10610,10 @@ function CollegePortal({
       overflowY: "auto",
       padding: 16
     }
-  }, content)), ctx.modal && /*#__PURE__*/React.createElement(ModalOverlay, {
+  }, /*#__PURE__*/React.createElement(TeacherClassBar, {
+    user: ctx.loggedInUser,
+    onPick: ctx.pickTeacherClass
+  }), content)), ctx.modal && /*#__PURE__*/React.createElement(ModalOverlay, {
     modal: ctx.modal,
     setModal: ctx.setModal
   }), /*#__PURE__*/React.createElement(ToastStack, {
@@ -18202,7 +18237,9 @@ function Dashboard({
   const coordFees = fees.filter(f => coordStudents.some(s => s.name === f.studentName));
   const coordLeaves = leaves.filter(lv => !lv.isStaffLeave && coordClasses.includes(lv.studentClass));
   const coordPresent = coordStudents.filter(s => getStatus("student", s.id) === "present").length;
-  const coordTeachers = teachers.filter(t => coordClasses.includes(t.assignedClass) || t.reportingCoordinatorId && t.reportingCoordinatorId === (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.id));
+  const coordTeachers = teachers.filter(t => ssClassList(t).some(function (c) {
+    return coordClasses.includes(c);
+  }) || t.reportingCoordinatorId && t.reportingCoordinatorId === (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.id));
   if (role === "coordinator") {
     dashCards["coordinator"] = [{
       label: "Assigned Students",
@@ -19094,7 +19131,7 @@ function Dashboard({
         fontSize: 11,
         color: T.textMuted
       }
-    }, "📚 ", t.assignedClass || "—", " • ", t.subject || "")), /*#__PURE__*/React.createElement("span", {
+    }, "📚 ", ssClassList(t).join(", ") || "—", " • ", t.subject || "")), /*#__PURE__*/React.createElement("span", {
       style: {
         fontSize: 11,
         fontWeight: 700,
@@ -19568,6 +19605,7 @@ function StudentsSection({
   const coordinatorClasses = isCoordinator ? (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.assignedClasses) || [] : null;
   const mySchoolId = (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.id) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId) || null;
   const myClass = role === "teacher" ? ((_ctx$loggedInUser3, _ctx$loggedInUser4, _ctx$loggedInUser5) => {
+    if (ctx.loggedInUser && ctx.loggedInUser.activeClass) return ctx.loggedInUser.activeClass;
     const linkedId = (_ctx$loggedInUser3 = ctx.loggedInUser) === null || _ctx$loggedInUser3 === void 0 ? void 0 : _ctx$loggedInUser3.linkedId;
     const userId = (_ctx$loggedInUser4 = ctx.loggedInUser) === null || _ctx$loggedInUser4 === void 0 ? void 0 : _ctx$loggedInUser4.id;
     const liveTeacher = linkedId ? (teachers || []).find(t => t.id === linkedId) : (teachers || []).find(t => t.id === userId);
@@ -19596,8 +19634,9 @@ function StudentsSection({
   const classTeacherMap = {};
   (teachers || []).filter(t => !t.schoolId || String(t.schoolId) === String(mySchoolId)).forEach(t => {
     if (t.assignedClass) {
-      if (!classTeacherMap[t.assignedClass]) classTeacherMap[t.assignedClass] = [];
-      classTeacherMap[t.assignedClass].push(t.name);
+      ssClassList(t).forEach(function (c) {
+        (classTeacherMap[c] = classTeacherMap[c] || []).push(t.name);
+      });
     }
   });
   const classStudents = selectedClass ? schoolStudents.filter(s => s.class === selectedClass).slice().sort((a, b) => a.name.localeCompare(b.name)) : [];
@@ -22886,6 +22925,7 @@ function TeachersSection({
           password: lastFour,
           phone: data.phone,
           assignedClass: data.assignedClass || "Class 1",
+          assignedClasses: ssClassList(data),
           active: true,
           linkedId: newId
         };
@@ -22920,7 +22960,8 @@ function TeachersSection({
         if (acc.linkedId === id || acc.id === id) {
           return {
             ...acc,
-            assignedClass: data.assignedClass
+            assignedClass: data.assignedClass,
+            assignedClasses: ssClassList(data)
           };
         }
         return acc;
@@ -22935,7 +22976,8 @@ function TeachersSection({
       const newClass = data.assignedClass;
       const updatedUser = {
         ...loggedInUser,
-        assignedClass: newClass
+        assignedClass: newClass,
+        assignedClasses: ssClassList(data)
       };
       setLIU(updatedUser);
       const now = new Date();
@@ -22970,7 +23012,7 @@ function TeachersSection({
       const classAlert = {
         id: Date.now(),
         type: "CLASS_ASSIGNED",
-        message: `✅ ${tName} ko nai class assign ki gayi: ${data.assignedClass}`,
+        message: `✅ ${tName} ko class assign ki gayi: ${ssClassList(data).join(", ")}`,
         time: timeStr,
         read: false,
         isPanic: false,
@@ -23287,7 +23329,7 @@ function TeachersSection({
             style: {
               color: T.accent
             }
-          }, m.assignedClass || "—")), /*#__PURE__*/React.createElement("p", {
+          }, ssClassList(m).join(", ") || "—")), /*#__PURE__*/React.createElement("p", {
             style: {
               fontSize: 12,
               color: T.textMuted
@@ -24047,15 +24089,47 @@ function TeacherForm({
     })),
     placeholder: "e.g. B.Ed, M.Sc"
   })), /*#__PURE__*/React.createElement(FormField, {
-    label: l("assignedClass")
-  }, /*#__PURE__*/React.createElement(FormSelect, {
-    value: d.assignedClass,
-    onChange: v => setD(p => ({
-      ...p,
-      assignedClass: v
-    })),
-    options: CLASSES
-  })), /*#__PURE__*/React.createElement(FormField, {
+    label: l("assignedClass") + " (ek se zyada chun sakte hain)",
+    style: {
+      gridColumn: "1/-1"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexWrap: "wrap",
+      gap: 6
+    }
+  }, CLASSES.map(function (c) {
+    var on = ssHasClass(d, c);
+    return /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      key: c,
+      onClick: function () {
+        setD(function (p) {
+          var cur = ssClassList(p);
+          var next = cur.indexOf(c) !== -1 ? cur.filter(function (x) {
+            return x !== c;
+          }) : cur.concat([c]);
+          if (!next.length) return p;
+          return Object.assign({}, p, {
+            assignedClasses: next,
+            assignedClass: next[0]
+          });
+        });
+      },
+      style: {
+        padding: "7px 12px",
+        borderRadius: 18,
+        border: "1.5px solid " + (on ? T.accent : T.border),
+        background: on ? T.accent + "25" : "transparent",
+        color: on ? T.accent : T.textMuted,
+        fontWeight: on ? 700 : 500,
+        fontSize: 13,
+        cursor: "pointer",
+        fontFamily: "Outfit,sans-serif"
+      }
+    }, on ? "✓ " : "", c);
+  }))), /*#__PURE__*/React.createElement(FormField, {
     label: l("dateOfBirth")
   }, /*#__PURE__*/React.createElement(FormInput, {
     type: "date",
@@ -24803,6 +24877,7 @@ function LeavesSection({
   const myStudentName = role === "parent" ? loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.studentName : null;
   const myAssignedClass = React.useMemo(() => {
     if (role !== "teacher") return null;
+    if (ctx.loggedInUser && ctx.loggedInUser.activeClass) return ctx.loggedInUser.activeClass;
     const linkedId = loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.linkedId;
     const userId = loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.id;
     const liveTeacher = (ctx.teachers || []).find(t => t.id === (linkedId || userId));
@@ -44215,7 +44290,7 @@ function ttSuggest(o) {
           return ttCanon(w) === ttCanon(sub);
         })) return;
         var isMain = main.includes(ttCanon(sub));
-        var score = -(today[sub] || 0) * 100 - (week[sub] || 0) * 6 - (sub === prev ? 60 : 0) + (isMain ? idx < slots.length / 2 ? 14 : 7 : idx >= slots.length / 2 ? 10 : 0) + Math.min(usual[sub + "|" + n] || 0, 5) * 5 + (t.assignedClass === cls ? idx === 0 ? 40 : 8 : 0) - (load[n] || 0) * 4 - (weekLoad[n] || 0) * 0.5;
+        var score = -(today[sub] || 0) * 100 - (week[sub] || 0) * 6 - (sub === prev ? 60 : 0) + (isMain ? idx < slots.length / 2 ? 14 : 7 : idx >= slots.length / 2 ? 10 : 0) + Math.min(usual[sub + "|" + n] || 0, 5) * 5 + (ssHasClass(t, cls) ? idx === 0 ? 40 : 8 : 0) - (load[n] || 0) * 4 - (weekLoad[n] || 0) * 0.5;
         options.push({
           key: sub + "|" + t.name,
           subject: sub,
@@ -44585,6 +44660,373 @@ function TimetableAutoPanel({
     })
   }))))));
 }
+/* ── one teacher, many classes ── */
+const ssClassList = function (t) {
+  if (!t) return [];
+  var list = Array.isArray(t.assignedClasses) ? t.assignedClasses.filter(Boolean) : [];
+  if (list.length && (!t.assignedClass || list.indexOf(t.assignedClass) !== -1)) return list;
+  return t.assignedClass ? [t.assignedClass] : [];
+};
+const ssHasClass = function (t, cls) {
+  return ssClassList(t).indexOf(cls) !== -1;
+};
+/* teacher record that belongs to a login / account */
+function ssFindTeacher(u, teachers, schoolId) {
+  if (!u) return null;
+  var list = (teachers || []).filter(function (t) {
+    return t && (!t.schoolId || !schoolId || String(t.schoolId) === String(schoolId));
+  });
+  var hit = list.find(function (t) {
+    return t.id === (u.linkedId || u.id);
+  });
+  if (hit) return hit;
+  var name = String(u.name || "").trim().toLowerCase(),
+    phone = String(u.phone || "").slice(-10);
+  var same = list.filter(function (t) {
+    return name && String(t.name || "").trim().toLowerCase() === name;
+  });
+  return same.find(function (t) {
+    return phone && String(t.phone || "").slice(-10) === phone;
+  }) || (same.length === 1 ? same[0] : null);
+}
+function TeacherClassBar({
+  user,
+  onPick
+}) {
+  if (!user || !user.activeClass || !user.assignedClasses || user.assignedClasses.length < 2) return null;
+  return /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      overflowX: "auto",
+      alignItems: "center",
+      marginBottom: 12,
+      paddingBottom: 4
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 12,
+      fontWeight: 700,
+      color: T.textMuted,
+      whiteSpace: "nowrap"
+    }
+  }, "📚 My Class:"), user.assignedClasses.map(function (c) {
+    var on = c === user.activeClass;
+    return /*#__PURE__*/React.createElement("button", {
+      key: c,
+      onClick: function () {
+        onPick(c);
+      },
+      style: {
+        padding: "7px 14px",
+        borderRadius: 20,
+        border: "1.5px solid " + (on ? T.accent : T.border),
+        background: on ? T.accent : T.surface,
+        color: on ? "#fff" : T.textMuted,
+        fontWeight: 700,
+        fontSize: 13,
+        cursor: "pointer",
+        whiteSpace: "nowrap",
+        fontFamily: "Outfit,sans-serif"
+      }
+    }, c);
+  }));
+}
+/* ── all classes timetable: view, print, download ── */
+/* dates of the chosen week (Sunday shows the coming week) */
+function ttWeek(value) {
+  var d = value ? new Date(value + "T00:00:00") : new Date();
+  if (isNaN(d.getTime())) d = new Date();
+  var day = d.getDay();
+  d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (day === 0 ? 1 : 1 - day));
+  var m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var dates = {},
+    iso = {},
+    all = [];
+  ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].forEach(function (n, i) {
+    var x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i);
+    dates[n] = x.getDate() + " " + m[x.getMonth()];
+    iso[n] = x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+    all.push(x);
+  });
+  return {
+    dates: dates,
+    iso: iso,
+    range: dates.Monday + " " + all[0].getFullYear() + " - " + dates.Saturday + " " + all[5].getFullYear()
+  };
+}
+/* { Monday: "Holi", ... } for the days of this week that the school calendar marks as holiday */
+function ttHolidays(events, schoolId, week) {
+  var out = {};
+  (events || []).forEach(function (e) {
+    if (!e || e.type !== "holiday" || e.schoolId && String(e.schoolId) !== String(schoolId)) return;
+    Object.keys(week.iso).forEach(function (day) {
+      if (week.iso[day] === e.date) out[day] = out[day] ? out[day] + ", " + e.title : e.title || "Holiday";
+    });
+  });
+  return out;
+}
+function ttListData(entries, classes, days, cfg) {
+  var slots = cfg.timing && !ttSlots(cfg.timing).error ? ttSlots(cfg.timing) : null;
+  return classes.map(function (cls) {
+    var mine = entries.filter(function (e) {
+      return e.class === cls;
+    });
+    var rows = {};
+    mine.forEach(function (e) {
+      (e.periods || []).forEach(function (p) {
+        var k = (p.startTime || "") + " - " + (p.endTime || "");
+        if (!rows[k]) rows[k] = {
+          time: k,
+          at: ttMin(p.startTime) || 0,
+          cells: {}
+        };
+        rows[k].cells[e.day] = (rows[k].cells[e.day] || []).concat([p]);
+      });
+    });
+    var list = Object.keys(rows).map(function (k) {
+      return rows[k];
+    });
+    if (list.length && slots && slots.recess) list.push({
+      time: tt12(slots.recess.start) + " - " + tt12(slots.recess.end),
+      at: slots.recess.start,
+      recess: true,
+      cells: {}
+    });
+    list.sort(function (a, b) {
+      return a.at - b.at;
+    });
+    return {
+      cls: cls,
+      rows: list,
+      days: days
+    };
+  }).filter(function (x) {
+    return x.rows.length;
+  });
+}
+function ttCellText(ps) {
+  return (ps || []).map(function (p) {
+    return p.subject + (p.teacher ? " (" + p.teacher + ")" : "");
+  }).join(" / ");
+}
+function ttPrintHtml(data, week, off) {
+  off = off || {};
+  var td = "border:1px solid #333;padding:5px;text-align:center;vertical-align:middle";
+  return "<style>@page{size:A4 landscape;margin:10mm}body{font-family:Arial,sans-serif}</style>" + data.map(function (c, i) {
+    return "<div style='padding:8px;" + (i < data.length - 1 ? "page-break-after:always" : "") + "'><h2 style='text-align:center;margin-bottom:4px'>Time Table - " + safeHtml(c.cls) + "</h2><p style='text-align:center;font-size:12px;margin-bottom:8px'>Week: " + week.range + "</p>" + "<table style='width:100%;border-collapse:collapse;font-size:12px'><tr><th style='" + td + "'>Time</th>" + c.days.map(function (d) {
+      return "<th style='" + td + "'>" + d + "<br>" + week.dates[d] + "</th>";
+    }).join("") + "</tr>" + c.rows.map(function (r) {
+      var time = "<td style='" + td + ";white-space:nowrap'><b>" + safeHtml(r.time) + "</b></td>";
+      if (r.recess) return "<tr>" + time + "<td colspan='" + c.days.length + "' style='" + td + "'><b>RECESS</b></td></tr>";
+      return "<tr>" + time + c.days.map(function (d) {
+        if (off[d]) return "<td style='" + td + "'><b>HOLIDAY</b><br>" + safeHtml(off[d]) + "</td>";
+        return "<td style='" + td + "'>" + ((r.cells[d] || []).map(function (p) {
+          return "<b>" + safeHtml(p.subject || "") + "</b>" + (p.teacher ? "<br>" + safeHtml(p.teacher) : "");
+        }).join("<hr>") || "-") + "</td>";
+      }).join("") + "</tr>";
+    }).join("") + "</table></div>";
+  }).join("");
+}
+function ttCsv(data, week, off) {
+  off = off || {};
+  var q = function (v) {
+    v = String(v == null ? "" : v);
+    if (/^[=+\-@]/.test(v) && v !== "-") v = "'" + v;
+    return '"' + v.replace(/"/g, '""') + '"';
+  };
+  var lines = [q("Week: " + week.range)];
+  data.forEach(function (c) {
+    lines.push(q(c.cls));
+    lines.push(["Time"].concat(c.days.map(function (d) {
+      return d + " " + week.dates[d];
+    })).map(q).join(","));
+    c.rows.forEach(function (r) {
+      lines.push([r.time].concat(c.days.map(function (d) {
+        return off[d] ? "HOLIDAY: " + off[d] : r.recess ? "RECESS" : ttCellText(r.cells[d]) || "-";
+      })).map(q).join(","));
+    });
+    lines.push("");
+  });
+  return "\ufeff" + lines.join("\r\n");
+}
+function TimetableList({
+  entries,
+  classes,
+  cfg,
+  schoolName,
+  events,
+  schoolId
+}) {
+  const [pick, setPick] = React.useState("All Classes");
+  const data = ttListData(entries, pick === "All Classes" ? classes : [pick], DAYS, cfg);
+  const [weekDate, setWeekDate] = React.useState("");
+  const week = ttWeek(weekDate);
+  const off = ttHolidays(events, schoolId, week);
+  const print = function () {
+    openPrintWin("Time Table - " + pick, ttPrintHtml(data, week, off), schoolName || "");
+  };
+  const download = function () {
+    var url = URL.createObjectURL(new Blob([ttCsv(data, week, off)], {
+      type: "text/csv;charset=utf-8"
+    }));
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "timetable-" + pick.replace(/\s+/g, "-") + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1000);
+  };
+  const td = {
+    border: "1px solid " + T.border,
+    padding: "8px",
+    fontSize: 13,
+    color: T.text,
+    textAlign: "center",
+    minWidth: 92
+  };
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginBottom: 10
+    }
+  }, /*#__PURE__*/React.createElement(FormSelect, {
+    value: pick,
+    onChange: setPick,
+    options: ["All Classes"].concat(classes),
+    style: {
+      maxWidth: 220
+    }
+  })), /*#__PURE__*/React.createElement("label", {
+    style: {
+      display: "block",
+      fontSize: 12,
+      color: T.textMuted,
+      fontWeight: 600,
+      marginBottom: 10
+    }
+  }, "📅 Week chunein: ", /*#__PURE__*/React.createElement("b", {
+    style: {
+      color: T.text
+    }
+  }, week.range), /*#__PURE__*/React.createElement("input", {
+    type: "date",
+    value: weekDate,
+    onChange: function (e) {
+      setWeekDate(e.target.value);
+    },
+    style: {
+      display: "block",
+      marginTop: 4,
+      background: T.surface,
+      border: "1px solid " + T.border,
+      borderRadius: 8,
+      padding: "8px 10px",
+      color: T.text,
+      fontSize: 13,
+      fontFamily: "Outfit,sans-serif"
+    }
+  })), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      marginBottom: 14,
+      flexWrap: "wrap"
+    }
+  }, /*#__PURE__*/React.createElement(Btn, {
+    onClick: print,
+    color: T.accent,
+    disabled: !data.length
+  }, "🖨️ Print / PDF"), /*#__PURE__*/React.createElement(Btn, {
+    onClick: download,
+    color: T.accent,
+    disabled: !data.length,
+    outline: true
+  }, "⬇️ Download Excel (CSV)")), !data.length && /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 13,
+      color: T.textMuted
+    }
+  }, "No timetable added yet."), data.map(function (c) {
+    return /*#__PURE__*/React.createElement(Card, {
+      key: c.cls,
+      style: {
+        padding: 12,
+        marginBottom: 14
+      }
+    }, /*#__PURE__*/React.createElement("p", {
+      style: {
+        fontWeight: 800,
+        fontSize: 15,
+        color: T.text,
+        marginBottom: 8
+      }
+    }, c.cls), /*#__PURE__*/React.createElement("div", {
+      style: {
+        overflowX: "auto"
+      }
+    }, /*#__PURE__*/React.createElement("table", {
+      style: {
+        borderCollapse: "collapse",
+        width: "100%"
+      }
+    }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", {
+      style: td
+    }, "Time"), c.days.map(function (d) {
+      return /*#__PURE__*/React.createElement("th", {
+        key: d,
+        style: td
+      }, d.slice(0, 3), /*#__PURE__*/React.createElement("div", {
+        style: {
+          fontSize: 11,
+          fontWeight: 500,
+          color: T.textMuted
+        }
+      }, week.dates[d]));
+    }))), /*#__PURE__*/React.createElement("tbody", null, c.rows.map(function (r) {
+      return /*#__PURE__*/React.createElement("tr", {
+        key: r.time + (r.recess ? "r" : "")
+      }, /*#__PURE__*/React.createElement("td", {
+        style: {
+          ...td,
+          fontWeight: 700,
+          whiteSpace: "nowrap"
+        }
+      }, r.time), r.recess ? /*#__PURE__*/React.createElement("td", {
+        style: td,
+        colSpan: c.days.length
+      }, "🍱 Recess") : c.days.map(function (d) {
+        var ps = r.cells[d] || [];
+        if (off[d]) return /*#__PURE__*/React.createElement("td", {
+          key: d,
+          style: {
+            ...td,
+            color: T.red
+          }
+        }, /*#__PURE__*/React.createElement("b", null, "🏖️ Holiday"), /*#__PURE__*/React.createElement("div", {
+          style: {
+            fontSize: 11
+          }
+        }, off[d]));
+        return /*#__PURE__*/React.createElement("td", {
+          key: d,
+          style: td
+        }, ps.length ? ps.map(function (p, k) {
+          return /*#__PURE__*/React.createElement("div", {
+            key: k
+          }, /*#__PURE__*/React.createElement("b", null, p.subject), /*#__PURE__*/React.createElement("div", {
+            style: {
+              fontSize: 11,
+              color: T.textMuted
+            }
+          }, p.teacher || ""));
+        }) : "-");
+      }));
+    })))));
+  }));
+}
 function PeriodFormModal({
   period,
   onSave,
@@ -44952,6 +45394,9 @@ function TimetableSection({
   const defaultDay = DAYS.includes(todayName) ? todayName : "Monday";
   const [selClass, setSelClass] = useState("Class 5");
   const [selDay, setSelDay] = useState(defaultDay);
+  const [listView, setListView] = useState(false);
+  const thisWeek = ttWeek("");
+  const offDays = ttHolidays(ctx.schoolEvents, mySchoolId, thisWeek);
   const entry = schoolTimetable.find(t => t.class === selClass && t.day === selDay);
   const periods = (entry === null || entry === void 0 ? void 0 : entry.periods) || [];
   const parseTimeToMinutes = function (t) {
@@ -45158,6 +45603,25 @@ function TimetableSection({
     setCopyMode(false);
     setCopyTargets([]);
   };
+  if (listView) return /*#__PURE__*/React.createElement("div", {
+    className: "fadeUp"
+  }, /*#__PURE__*/React.createElement(SectionHeader, {
+    title: "All Class Timetable",
+    action: /*#__PURE__*/React.createElement(Btn, {
+      onClick: () => setListView(false),
+      color: T.accent,
+      outline: true
+    }, "← Back")
+  }), /*#__PURE__*/React.createElement(TimetableList, {
+    events: ctx.schoolEvents,
+    schoolId: mySchoolId,
+    entries: schoolTimetable,
+    classes: CLASSES,
+    cfg: cfg,
+    schoolName: ((ctx.schools || []).find(function (x) {
+      return String(x.id) === String(mySchoolId);
+    }) || {}).name
+  }));
   return /*#__PURE__*/React.createElement("div", {
     className: "fadeUp"
   }, /*#__PURE__*/React.createElement(SectionHeader, {
@@ -45178,7 +45642,16 @@ function TimetableSection({
       onClick: openAdd,
       color: T.accent
     }, "+ Add Period"))
-  }), copyMode && /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginBottom: 12
+    }
+  }, /*#__PURE__*/React.createElement(Btn, {
+    onClick: () => setListView(true),
+    color: T.accent,
+    outline: true,
+    full: true
+  }, "📋 All Classes List View / Print / Download")), copyMode && /*#__PURE__*/React.createElement("div", {
     style: {
       background: T.surface,
       border: "1px solid " + T.yellow,
@@ -45313,7 +45786,7 @@ function TimetableSection({
       boxShadow: selDay === d ? "0 2px 10px " + T.accent + "60" : "none",
       transition: "all 0.18s"
     }
-  }, dayShort[d], d === todayName ? " • Today" : ""))), canEdit && ttConflicts(schoolTimetable).length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, offDays[d] ? "🏖️ " : "", dayShort[d], ", ", thisWeek.dates[d], d === todayName ? " • Today" : ""))), canEdit && ttConflicts(schoolTimetable).length > 0 && /*#__PURE__*/React.createElement("div", {
     style: {
       border: "1.5px solid " + T.red,
       background: T.red + "15",
@@ -45371,7 +45844,28 @@ function TimetableSection({
       color: T.textMuted,
       marginBottom: 10
     }
-  }, "🍱 Recess: ", tt12(timing.recess.start), " → ", tt12(timing.recess.end)), periods.length === 0 ? /*#__PURE__*/React.createElement(Card, {
+  }, "🍱 Recess: ", tt12(timing.recess.start), " → ", tt12(timing.recess.end)), offDays[selDay] && /*#__PURE__*/React.createElement("div", {
+    style: {
+      border: "1.5px solid " + T.red,
+      background: T.red + "12",
+      borderRadius: 12,
+      padding: 14,
+      marginBottom: 14,
+      textAlign: "center"
+    }
+  }, /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 15,
+      fontWeight: 800,
+      color: T.red
+    }
+  }, "🏖️ ", selDay, ", ", thisWeek.dates[selDay], ": Holiday (", offDays[selDay], ")"), /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 12,
+      color: T.textMuted,
+      marginTop: 4
+    }
+  }, canEdit ? "Is din class nahi lagegi. Neeche ka weekly timetable baaki hafton ke liye save rahega." : "No classes today.")), offDays[selDay] && !canEdit ? null : periods.length === 0 ? /*#__PURE__*/React.createElement(Card, {
     style: {
       padding: 32,
       textAlign: "center"
@@ -47843,6 +48337,7 @@ function HomeworkSection({
   } = ctx;
   const mySchoolId = (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId) || null;
   const teacherClass = role === "teacher" ? (() => {
+    if (ctx.loggedInUser && ctx.loggedInUser.activeClass) return ctx.loggedInUser.activeClass;
     const linkedId = loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.linkedId;
     const userId = loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.id;
     const liveTeacher = (teachers || []).find(t => t.id === (linkedId || userId));
@@ -54894,7 +55389,7 @@ function ClassmatesSection({
   }) || null;
   const myClass = (child === null || child === void 0 ? void 0 : child.class) || "";
   const classmates = schoolStudents.filter(s => s.class === myClass && s.id !== (child === null || child === void 0 ? void 0 : child.id)).sort((a, b) => (a.rollNo || 999) - (b.rollNo || 999));
-  const classTeacher = (teachers || []).find(t => t.assignedClass === myClass || (t.classes || []).includes(myClass));
+  const classTeacher = (teachers || []).find(t => ssHasClass(t, myClass));
   const [search, setSearch] = React.useState("");
   const filtered = classmates.filter(s => {
     var _s$name3;
@@ -73883,6 +74378,36 @@ function EventFormModal({
       display: "block",
       marginBottom: 6
     }
+  }, "Type"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8
+    }
+  }, [["event", "📌 Event (school open)"], ["holiday", "🏖️ Holiday (chhutti)"]].map(function (x) {
+    var on = (d.type || "event") === x[0];
+    return /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      key: x[0],
+      onClick: () => set("type", x[0]),
+      style: {
+        flex: 1,
+        padding: "9px 6px",
+        borderRadius: 8,
+        border: `2px solid ${on ? T.accent : T.border}`,
+        background: on ? T.accent + "20" : T.surface,
+        color: on ? T.accent : T.textMuted,
+        fontWeight: 700,
+        fontSize: 13,
+        cursor: "pointer"
+      }
+    }, x[1]);
+  }))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", {
+    style: {
+      color: T.textMuted,
+      fontSize: 12,
+      display: "block",
+      marginBottom: 6
+    }
   }, "Icon"), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
@@ -79642,6 +80167,7 @@ function AccountsSection({
               password: lastFour,
               phone: data.phone,
               assignedClass: data.assignedClass || "Class 1",
+              assignedClasses: ssClassList(data),
               active: true,
               linkedId: newId
             }];
@@ -80469,28 +80995,48 @@ function AccountsSection({
       style: {
         fontSize: 11,
         color: T.textMuted,
-        marginBottom: 3,
+        marginBottom: 5,
         fontWeight: 600
       }
-    }, "Class"), /*#__PURE__*/React.createElement("select", {
-      value: editAcc.assignedClass || "Class 1",
-      onChange: e => setEditAcc(p => ({
-        ...p,
-        assignedClass: e.target.value
-      })),
+    }, "Classes (ek se zyada chun sakte hain)"), /*#__PURE__*/React.createElement("div", {
       style: {
-        width: "100%",
-        background: T.surface,
-        border: `1px solid ${T.border}`,
-        borderRadius: 8,
-        padding: "8px 11px",
-        fontSize: 13,
-        color: T.text,
-        fontFamily: "Outfit,sans-serif"
+        display: "flex",
+        flexWrap: "wrap",
+        gap: 6
       }
-    }, CLASSES.map(c => /*#__PURE__*/React.createElement("option", {
-      key: c
-    }, c)))), editAcc.role === "teacher" && /*#__PURE__*/React.createElement("div", {
+    }, CLASSES.map(function (c) {
+      var shown = editAcc.classesTouched ? editAcc : ssFindTeacher(editAcc, teachers, editAcc.schoolId) || editAcc;
+      var cur = ssClassList(shown);
+      var on = cur.indexOf(c) !== -1;
+      return /*#__PURE__*/React.createElement("button", {
+        type: "button",
+        key: c,
+        onClick: function () {
+          var next = on ? cur.filter(function (x) {
+            return x !== c;
+          }) : cur.concat([c]);
+          if (!next.length) return;
+          setEditAcc(function (p) {
+            return Object.assign({}, p, {
+              assignedClasses: next,
+              assignedClass: next[0],
+              classesTouched: true
+            });
+          });
+        },
+        style: {
+          padding: "7px 12px",
+          borderRadius: 18,
+          border: "1.5px solid " + (on ? T.accent : T.border),
+          background: on ? T.accent + "25" : "transparent",
+          color: on ? T.accent : T.textMuted,
+          fontWeight: on ? 700 : 500,
+          fontSize: 13,
+          cursor: "pointer",
+          fontFamily: "Outfit,sans-serif"
+        }
+      }, on ? "✓ " : "", c);
+    }))), editAcc.role === "teacher" && /*#__PURE__*/React.createElement("div", {
       style: {
         background: "#4F8EF710",
         border: "1px solid #4F8EF730",
@@ -80843,9 +81389,20 @@ function AccountsSection({
       }
     }, "Cancel"), /*#__PURE__*/React.createElement("button", {
       onClick: () => {
-        setUserAccounts(p => p.map(a => a.id === editAcc.id ? {
+        var data = Object.assign({}, editAcc);
+        delete data.classesTouched;
+        var rec = data.role === "teacher" ? ssFindTeacher(data, teachers, data.schoolId) : null;
+        if (rec && editAcc.classesTouched) setTeachers(p => p.map(t => t.id === rec.id ? {
+          ...t,
+          assignedClass: data.assignedClass,
+          assignedClasses: data.assignedClasses
+        } : t));else if (rec) {
+          data.assignedClass = rec.assignedClass;
+          data.assignedClasses = ssClassList(rec);
+        }
+        setUserAccounts(p => p.map(a => a.id === data.id ? {
           ...a,
-          ...editAcc
+          ...data
         } : a));
         setEditAcc(null);
         toast("✅ Updated!", "success");
@@ -80916,7 +81473,7 @@ function AccountsSection({
         color: T.textSub,
         marginTop: 2
       }
-    }, "📚 Class: ", acc.assignedClass), acc.role === "coordinator" && acc.assignedClasses && acc.assignedClasses.length > 0 && /*#__PURE__*/React.createElement("div", {
+    }, "📚 Class: ", ssClassList(acc.role === "teacher" && ssFindTeacher(acc, teachers, acc.schoolId) || acc).join(", ")), acc.role === "coordinator" && acc.assignedClasses && acc.assignedClasses.length > 0 && /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
         flexWrap: "wrap",
@@ -93807,6 +94364,7 @@ function ExamSection({
   const isTeacher = role === "teacher";
   const isParent = role === "parent";
   const teacherClass = isTeacher ? (() => {
+    if (ctx.loggedInUser && ctx.loggedInUser.activeClass) return ctx.loggedInUser.activeClass;
     const linkedId = loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.linkedId;
     const userId = loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.id;
     const liveTeacher = (ctx.teachers || []).find(t => t.id === (linkedId || userId));
@@ -115387,6 +115945,7 @@ function StudentReachedHomeSection({
   const coordAssignedClasses = isCoordinator ? loggedInUser && loggedInUser.assignedClasses ? loggedInUser.assignedClasses : [] : [];
   const myAssignedClass = React.useMemo(function () {
     if (!isTeacher) return null;
+    if (ctx.loggedInUser && ctx.loggedInUser.activeClass) return ctx.loggedInUser.activeClass;
     var linkedId = loggedInUser && loggedInUser.linkedId;
     var userId = loggedInUser && loggedInUser.id;
     var t = (ctx.teachers || []).find(function (t) {
