@@ -865,7 +865,7 @@ document.head.appendChild(earlyHideStyle);
     var pf = root.__ssMyProf;
     if (!pf || pf.active === false || !pf.schoolId) return;
     if (['principal', 'founder', 'vice_principal'].indexOf(pf.role) < 0) return;
-    var sid = norm(pf.schoolId), lsKey = 'ss_pubpage_' + sid;
+    var sid = norm(pf.schoolId), lsKey = 'ss_pubpage2_' + sid;
     if (!force) { try { var last = +localStorage.getItem(lsKey) || 0; if (Date.now() - last < 3600 * 1000) return; } catch (e) {} }
     var base = 'schoolshield/schools/SCH_' + sid + '/';
     var rd = function (p) {
@@ -878,7 +878,7 @@ document.head.appendChild(earlyHideStyle);
     var vals = function (x) { return x && typeof x === 'object' ? Object.keys(x).map(function (k) { return x[k]; }) : []; };
     Promise.all([
       rd(base + 'schoolPageData'), rd(base + 'teachers'), rd(base + 'gallery'),
-      rd(base + 'students'), rd(base + 'buses'), rd(base + 'employees'),
+      rd(base + 'students'), rd(base + 'buses'), rd(base + 'employees'), rd(base + 'userAccounts').catch(function () { return null; }),
       db.ref('schoolshield/school_' + sid + '/vacancies').once('value').then(function (sn) { var v = sn.val(); return Array.isArray(v) ? v : []; })
     ]).then(function (r) {
       var teachers = vals(r[1]).filter(function (t) { return t && t.name; }).map(function (t) { return { name: t.name, subject: t.subject || '', qualification: t.qualification || '', photoUrl: t.photoUrl || '' }; });
@@ -886,9 +886,10 @@ document.head.appendChild(earlyHideStyle);
       var students = vals(r[3]).filter(function (st) { return st && st.name; }).map(function (st) { return { gender: st.gender || '', isCWSN: !!st.isCWSN, 'class': st['class'] || '' }; });
       var buses = vals(r[4]).filter(function (b) { return b && b.busNo; }).length;
       var emps = vals(r[5]).filter(function (e) { return e && e.name; }).length;
-      var vacs = r[6].filter(function (v) { return v && v.title && v.isOpen !== false; }).map(function (v) { return { id: v.id, title: v.title, qualification: v.qualification || '', description: v.description || '', isOpen: true }; });
+      var head = vals(r[6]).filter(function (a) { return a && a.role === 'principal' && a.name; })[0];
+      var vacs = r[7].filter(function (v) { return v && v.title && v.isOpen !== false; }).map(function (v) { return { id: v.id, title: v.title, qualification: v.qualification || '', description: v.description || '', isOpen: true }; });
       var put = function (part, data) { return db.ref('schoolshield/publicPages/' + sid + '-' + part).set({ schoolId: sid, data: data }); };
-      return Promise.all([put('page', r[0] || {}), put('teachers', teachers), put('gallery', gallery), put('stats', { students: students, buses: buses, employees: emps }), put('vacancies', vacs)]);
+      return Promise.all([put('page', r[0] || {}), put('teachers', teachers), put('gallery', gallery), put('stats', { students: students, buses: buses, employees: emps, teachers: teachers.length, principal: head ? head.name : (pf.role === 'principal' ? (pf.name || '') : '') }), put('vacancies', vacs)]);
     }).then(function () { try { localStorage.setItem(lsKey, String(Date.now())); } catch (e) {} })
       .catch(function (e) { console.warn('public page publish failed', e); });
   };
@@ -46659,7 +46660,10 @@ function TimetableSection({
   const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const todayName = dayNames[new Date().getDay()];
   const defaultDay = DAYS.includes(todayName) ? todayName : "Monday";
-  const [selClass, setSelClass] = useState("Class 5");
+  const [pickClass, setSelClass] = useState("Class 5");
+  const isFamily = role === "parent" || role === "student";
+  const ownChild = isFamily ? (ctx.students || []).find(s => String(s.id) === String(loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.studentId)) : null;
+  const selClass = isFamily ? ownChild ? ownChild.class : "__none" : pickClass;
   const [selDay, setSelDay] = useState(defaultDay);
   const [listView, setListView] = useState(false);
   const thisWeek = ttWeek("");
@@ -46911,7 +46915,7 @@ function TimetableSection({
       onClick: openAdd,
       color: T.accent
     }, "+ Add Period"))
-  }), /*#__PURE__*/React.createElement("div", {
+  }), !isFamily && /*#__PURE__*/React.createElement("div", {
     style: {
       marginBottom: 12
     }
@@ -46977,7 +46981,13 @@ function TimetableSection({
     style: {
       marginBottom: 14
     }
-  }, /*#__PURE__*/React.createElement(FormSelect, {
+  }, isFamily ? /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontWeight: 800,
+      fontSize: 16,
+      color: T.text
+    }
+  }, ownChild ? ownChild.class : "Class nahi mili") : /*#__PURE__*/React.createElement(FormSelect, {
     value: selClass,
     onChange: setSelClass,
     options: CLASSES,
@@ -110210,6 +110220,7 @@ function SchoolPageGalleryTab({
 function SchoolPageSection({
   ctx
 }) {
+  var _find;
   const {
     role,
     currentSchool,
@@ -110267,7 +110278,18 @@ function SchoolPageSection({
   const [editMode, setEditMode] = useState(false);
   const [activeTab, setActiveTab] = useState("about");
   const logoRef = useRef(null);
-  const myStudents = (students || []).filter(s => !s.schoolId || sameId(s.schoolId, mySchoolId));
+  const isFamilyView = role === "parent" || role === "student";
+  const [pub, setPub] = useState(null);
+  React.useEffect(() => {
+    if (!isFamilyView || !mySchoolId || !window.db) return;
+    window.db.ref("schoolshield/publicPages/" + String(mySchoolId).replace("SCH_", "") + "-stats").once("value").then(s => {
+      const v = s.val();
+      if (v && v.data) setPub(v.data);
+    }).catch(e => console.warn("public stats", e));
+  }, [mySchoolId, isFamilyView]);
+  const pubStudents = pub && pub.students ? Object.values(pub.students) : null;
+  const principalName = pg.principalName || (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.principalName) || (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.principal) || pub && pub.principal || ((_find = (userAccounts || []).find(a => a && a.role === "principal" && (!a.schoolId || sameId(a.schoolId, mySchoolId)))) === null || _find === void 0 ? void 0 : _find.name) || "";
+  const myStudents = isFamilyView ? pubStudents || [] : (students || []).filter(s => !s.schoolId || sameId(s.schoolId, mySchoolId));
   const myTeachers = (teachers || []).filter(t => !t.schoolId || sameId(t.schoolId, mySchoolId));
   const myBuses = (buses || []).filter(b => !b.schoolId || sameId(b.schoolId, mySchoolId));
   const myGallery = (gallery || []).filter(g => !g.schoolId || sameId(g.schoolId, mySchoolId));
@@ -111589,7 +111611,14 @@ function SchoolPageSection({
       color: T.textMuted,
       marginBottom: 0
     }
-  }, "📊 LIVE SCHOOL STATISTICS"), (pg.leadershipCards || []).length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, "📊 LIVE SCHOOL STATISTICS"), principalName && /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 14,
+      fontWeight: 800,
+      color: T.text,
+      margin: "6px 0"
+    }
+  }, "👩‍💼 Principal: ", principalName), (pg.leadershipCards || []).length > 0 && /*#__PURE__*/React.createElement("div", {
     style: {
       marginBottom: 8
     }
@@ -111665,22 +111694,22 @@ function SchoolPageSection({
   }, [{
     icon: "👨‍🎓",
     label: "Total Students",
-    value: myStudents.length,
+    value: isFamilyView && !pubStudents ? "…" : myStudents.length,
     color: T.accent
   }, {
     icon: "👨‍🏫",
     label: "Total Teachers",
-    value: myTeachers.length,
+    value: isFamilyView && pub && pub.teachers != null ? pub.teachers : myTeachers.length,
     color: T.green
   }, {
     icon: "🚌",
     label: "School Buses",
-    value: myBuses.length,
+    value: isFamilyView && pub ? pub.buses || 0 : myBuses.length,
     color: T.yellow
   }, {
     icon: "👥",
     label: "Total Staff",
-    value: (empList || []).filter(e => !e.schoolId || String(e.schoolId) === String(mySchoolId)).length,
+    value: isFamilyView && pub ? pub.employees || 0 : (empList || []).filter(e => !e.schoolId || String(e.schoolId) === String(mySchoolId)).length,
     color: "#F59E0B"
   }, {
     icon: "👦",
