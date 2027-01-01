@@ -7235,6 +7235,7 @@ input, select, textarea { font-family: 'Outfit', sans-serif; }
     });
   }
   window.ssSetExpenses = setExpenses;
+  window.__ssUserName = loggedInUser && loggedInUser.name || "";
   const ctx = {
     feeStructureRequests,
     setFeeStructureRequests,
@@ -28713,7 +28714,8 @@ function ssAddFee(rec, fees, setFees, feeStructure, students) {
       }]
     };else if (part === amt) changed[f.id] = {
       ...f,
-      ...paidInfo(amt)
+      ...paidInfo(amt),
+      deposit: true
     };else {
       changed[f.id] = {
         ...f,
@@ -28726,6 +28728,7 @@ function ssAddFee(rec, fees, setFees, feeStructure, students) {
       extraRecs.push({
         ...f,
         ...paidInfo(part),
+        deposit: true,
         id: rec.id + ++n,
         amount: part,
         feeItems: [{
@@ -28756,6 +28759,14 @@ function ssAddFee(rec, fees, setFees, feeStructure, students) {
     });
   }
   setFees(p => p.map(f => changed[f.id] || f).concat(extraRecs));
+  Object.values(changed).concat(extraRecs).filter(f => f.paid && Number(f.paidAmount) > 0).forEach(f => ssLedger("pay-" + f.id + "-" + rec.id, {
+    type: "Fee Payment",
+    sourceId: f.id,
+    schoolId: rec.schoolId,
+    name: f.studentName,
+    amount: f.paidAmount,
+    method: "Cash"
+  }));
   if (window.ssSetExpenses) window.ssSetExpenses(p => {
     const paidNow = oneTime ? extraRecs.filter(f => f.paid) : Object.values(changed).filter(f => f.paid).concat(extraRecs.filter(f => f.paid));
     const list = (p || []).concat(paidNow.map(f => ({
@@ -28896,7 +28907,107 @@ function FeeStructureApprovals({
 }
 // Settlement entry delete hone par purani installments wapas
 // Fee delete hone par uski auto income entry bhi hatao
+// Payment Ledger: sirf nayi line judti hai, purani badli ya mitai nahi jaati
+function ssLedger(txnId, t) {
+  try {
+    const sid = t.schoolId || window.currentSchoolId;
+    if (!sid || !window.db || !window.db.fs) return;
+    const s = String(sid).replace("SCH_", "");
+    const id = s + "__" + String(txnId).replace(/\//g, "-");
+    const row = {
+      sid: s,
+      type: t.type,
+      sourceId: String(t.sourceId),
+      name: t.name || "",
+      amountPaise: Math.round((Number(t.amount) || 0) * 100),
+      method: t.method || "",
+      createdAt: new Date().toISOString(),
+      by: window.__ssUserName || ""
+    };
+    // rules sirf create allow karte hain: wahi ID dobara likhne par write reject hoga
+    window.db.fs.collection("ledger").doc(id).set(row).catch(e => console.warn("ledger write failed", e));
+  } catch (e) {
+    console.warn("ledger", e);
+  }
+}
+// Deposit ki rakam edit ho to farq pending me judta ya ghat-ta hai
+function ssRefund(list, id) {
+  const f = list.find(x => x.id === id);
+  if (!f) return list;
+  const paid = Number(f.paidAmount || f.amount) || 0;
+  const amt = Math.round(parseFloat(window.prompt("Refund amount (max " + paid + "):", "")) * 100) / 100;
+  if (!(amt > 0 && amt <= paid)) return list;
+  const base = list.map(x => x.id === id ? {
+    ...x,
+    amount: paid,
+    deposit: true
+  } : x);
+  return ssApplyFeeEdit(base, {
+    ...f,
+    amount: paid - amt,
+    deposit: true,
+    refunds: (f.refunds || []).concat({
+      amount: amt,
+      date: new Date().toLocaleDateString("en-CA")
+    })
+  }, "Refund");
+}
+function ssApplyFeeEdit(list, updated, kind) {
+  const old = list.find(f => f.id === updated.id);
+  if (!old || !old.paid) return list.map(f => f.id === updated.id ? updated : f);
+  const was = Number(old.paidAmount || old.amount) || 0,
+    now = Number(updated.amount) || 0,
+    diff = was - now;
+  if (diff !== 0) ssLedger("adj-" + old.id + "-" + Date.now(), {
+    type: kind || "Adjustment",
+    sourceId: old.id,
+    schoolId: old.schoolId,
+    name: old.studentName,
+    amount: -diff
+  });
+  if (!old.deposit) return list.map(f => f.id === updated.id ? updated : f);
+  const type = old.feeItems && old.feeItems[0] && old.feeItems[0].type || "Tuition Fee";
+  const mk = a => ({
+    amount: a,
+    feeItems: [{
+      type,
+      amount: a
+    }]
+  });
+  const out = list.map(f => f.id === updated.id ? {
+    ...updated,
+    ...mk(now),
+    paidAmount: now,
+    deposit: true
+  } : f);
+  const rest = out.find(f => !f.paid && f.studentName === old.studentName && f.schoolId === old.schoolId && f.month === old.month && f.dueDate === old.dueDate);
+  if (!rest) return diff > 0 ? out.concat({
+    ...old,
+    ...mk(diff),
+    id: Date.now(),
+    paid: false,
+    status: "pending",
+    paidAmount: 0,
+    date: "",
+    paidDate: "",
+    paymentMethod: "",
+    deposit: false
+  }) : out;
+  const left = Math.max(0, (Number(rest.amount) || 0) + diff);
+  return left === 0 ? out.filter(f => f !== rest) : out.map(f => f === rest ? {
+    ...f,
+    ...mk(left)
+  } : f);
+}
 function ssDropFeeIncome(fee) {
+  if (fee && (fee.paid || fee.status === "paid")) ssLedger("rev-" + fee.id + "-" + Date.now(), {
+    type: "Reversal",
+    sourceId: fee.id,
+    schoolId: fee.schoolId,
+    name: fee.studentName,
+    amount: -(Number(fee.paidAmount || fee.amount) || 0),
+    method: fee.paymentMethod
+  });
   if (!fee || !window.ssSetExpenses) return;
   window.ssSetExpenses(p => {
     const list = p || [];
@@ -28928,6 +29039,12 @@ function ssSalaryMatch(e, key, empName) {
 }
 // amount null = payment delete, warna nayi amount
 function ssSyncSalaryExpense(key, empName, amount) {
+  ssLedger("salchg-" + key + "-" + Date.now(), {
+    type: amount === null ? "Salary Reversal" : "Salary Edit",
+    sourceId: key,
+    name: empName,
+    amount: amount === null ? 0 : -amount
+  });
   if (!window.ssSetExpenses) return;
   window.ssSetExpenses(function (p) {
     var done = false,
@@ -28950,6 +29067,17 @@ function ssSyncSalaryExpense(key, empName, amount) {
   });
 }
 function ssRemoveFee(list, id) {
+  const dep = (list || []).find(f => f.id === id && f.deposit);
+  if (dep) return list.map(f => f.id === id ? {
+    ...f,
+    paid: false,
+    status: "pending",
+    paidAmount: 0,
+    date: "",
+    paidDate: "",
+    paymentMethod: "",
+    deposit: false
+  } : f);
   const gone = list.find(f => f.id === id);
   const back = {};
   (gone && gone.settledBackup || []).forEach(f => {
@@ -32613,6 +32741,14 @@ function FeesSection({
       paymentMethod: "Cash"
     } : f));
     if (fee && setExpenses) {
+      ssLedger("pay-" + id + "-" + Date.now(), {
+        type: "Fee Payment",
+        sourceId: id,
+        schoolId: mySchoolId,
+        name: fee.studentName,
+        amount: fee.paidAmount || fee.amount,
+        method: fee.paymentMethod
+      });
       const newEntry = {
         id: genId(),
         schoolId: mySchoolId,
@@ -32664,6 +32800,14 @@ function FeesSection({
       onSave: updated => {
         setFees(p => p.map(f => f.id === updated.id ? updated : f));
         if (setExpenses) {
+          ssLedger("pay-" + updated.id + "-" + Date.now(), {
+            type: "Fee Payment",
+            sourceId: updated.id,
+            schoolId: mySchoolId,
+            name: updated.studentName,
+            amount: updated.paidAmount || updated.amount,
+            method: updated.paymentMethod
+          });
           const newEntry = {
             id: genId(),
             schoolId: mySchoolId,
@@ -32707,6 +32851,14 @@ function FeesSection({
       });
     });
     if (setExpenses) {
+      ssLedger("pay-" + updated.id + "-" + Date.now(), {
+        type: "Fee Payment",
+        sourceId: updated.id,
+        schoolId: mySchoolId,
+        name: updated.studentName,
+        amount: updated.paidAmount || updated.amount,
+        method: updated.paymentMethod
+      });
       var newEntry = {
         id: genId(),
         schoolId: mySchoolId,
@@ -32809,7 +32961,7 @@ function FeesSection({
     onClose: () => setModal(null),
     onSave: updated => {
       if (!ssWithinLimit(fees, fees.map(f => f.id === updated.id ? updated : f), ctx.feeStructure, students)) return false;
-      setFees(p => p.map(f => f.id === updated.id ? updated : f));
+      setFees(p => ssApplyFeeEdit(p, updated));
       toast("Fee updated ✓", "success");
       setModal(null);
     }
@@ -33566,7 +33718,15 @@ function FeesSection({
         },
         color: T.green,
         small: true
-      }, "✅ Mark Paid"), f.paid && !f.isSettled && /*#__PURE__*/React.createElement(Btn, {
+      }, "✅ Mark Paid"), f.paid && !f.isSettled && ["principal", "founder", "superadmin"].includes(role) && /*#__PURE__*/React.createElement(Btn, {
+        onClick: e => {
+          e.stopPropagation();
+          const next = ssRefund(fees, f.id);
+          if (next !== fees) setFees(next);
+        },
+        color: T.red,
+        small: true
+      }, "↩️ Refund"), f.paid && !f.isSettled && /*#__PURE__*/React.createElement(Btn, {
         onClick: e => {
           e.stopPropagation();
           var stuR = students.find(function (s) {
@@ -69209,7 +69369,18 @@ function ExpensesSection({
   const [plPeriod, setPlPeriod] = useState("monthly");
   const [plFrom, setPlFrom] = useState("");
   const [plTo, setPlTo] = useState("");
-  const plLabel = plPeriod === "custom" ? "Custom" : FREQ_LABELS[plPeriod];
+  const PL_NAMES = {
+    daily: "Today",
+    weekly: "This Week",
+    monthly: "This Month",
+    prevmonth: "Previous Month",
+    quarterly: "This Quarter",
+    sixmonth: "6 Months",
+    yearly: "Financial Year",
+    onetime: "All Time",
+    custom: "Custom"
+  };
+  const plLabel = PL_NAMES[plPeriod];
   const [filterCat, setFilterCat] = useState("all");
   const [filterType, setFilterType] = useState("all");
   const [filterDate, setFilterDate] = useState("");
@@ -69236,30 +69407,37 @@ function ExpensesSection({
     addedByRole: role
   };
   const now = new Date();
+  // Calendar periods; Financial Year 1 April - 31 March; tareekh local YYYY-MM-DD me
+  const PL_PERIODS = {
+    daily: "Today",
+    weekly: "This Week",
+    monthly: "This Month",
+    prevmonth: "Previous Month",
+    quarterly: "This Quarter",
+    sixmonth: "6 Months",
+    yearly: "Financial Year",
+    onetime: "All Time"
+  };
+  const ymd = d => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(d))) return d;
+    const x = new Date(d);
+    return isNaN(x) ? "" : x.toLocaleDateString("en-CA");
+  };
   const getDateRange = period => {
-    const end = new Date();
-    const start = new Date();
-    if (period === "daily") {
-      start.setHours(0, 0, 0, 0);
-    } else if (period === "monthly") {
-      start.setDate(start.getDate() - 31);
-      start.setHours(0, 0, 0, 0);
-    } else if (period === "quarterly" || period === "sixmonth" || period === "yearly") {
-      const back = period === "quarterly" ? 3 : period === "sixmonth" ? 6 : 12;
-      const day = start.getDate();
-      start.setDate(1);
-      start.setMonth(start.getMonth() - back);
-      start.setDate(Math.min(day, new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()));
-      start.setHours(0, 0, 0, 0);
-    } else if (period === "onetime") {
-      start.setFullYear(2000, 0, 1);
-      start.setHours(0, 0, 0, 0);
-    } else if (period === "custom") {
-      return {
-        start: new Date((plFrom || "2000-01-01") + "T00:00:00"),
-        end: plTo ? new Date(plTo + "T23:59:59") : end
-      };
+    const t = new Date(),
+      y = t.getFullYear(),
+      m = t.getMonth(),
+      d = t.getDate();
+    let start = new Date(y, m, d),
+      end = new Date(y, m, d);
+    if (period === "weekly") start = new Date(y, m, d - (t.getDay() + 6) % 7);else if (period === "monthly") start = new Date(y, m, 1);else if (period === "prevmonth") {
+      start = new Date(y, m - 1, 1);
+      end = new Date(y, m, 0);
+    } else if (period === "quarterly") start = new Date(y, m - m % 3, 1);else if (period === "sixmonth") start = new Date(y, m - 5, 1);else if (period === "yearly") start = new Date(m >= 3 ? y : y - 1, 3, 1);else if (period === "onetime") start = new Date(2000, 0, 1);else if (period === "custom") {
+      start = new Date((plFrom || "2000-01-01") + "T00:00:00");
+      if (plTo) end = new Date(plTo + "T00:00:00");
     }
+    end.setHours(23, 59, 59, 999);
     return {
       start,
       end
@@ -69267,14 +69445,17 @@ function ExpensesSection({
   };
   const filterByPeriod = (items, period) => {
     const {
-      start,
-      end
-    } = getDateRange(period);
+        start,
+        end
+      } = getDateRange(period),
+      a = ymd(start),
+      z = ymd(end);
     return items.filter(e => {
-      const d = new Date(e.date);
-      return d >= start && d <= end;
+      const k = ymd(e.date);
+      return k && k >= a && k <= z;
     });
   };
+  const addMoney = list => list.reduce((s, e) => s + Math.round((Number(e.amount) || 0) * 100), 0) / 100;
   const plItems = filterByPeriod(myExpenses, plPeriod);
   const plExpenses = plItems.filter(e => e.type !== "income");
   const plIncome = plItems.filter(e => e.type === "income");
@@ -69283,8 +69464,8 @@ function ExpensesSection({
     end: plEnd
   } = getDateRange(plPeriod);
   const feeIncome = 0;
-  const totalExpense = plExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-  const totalOtherIncome = plIncome.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const totalExpense = addMoney(plExpenses);
+  const totalOtherIncome = addMoney(plIncome);
   const totalIncome = feeIncome + totalOtherIncome;
   const netPL = totalIncome - totalExpense;
   const catBreakdown = EXPENSE_CATEGORIES.map(cat => {
@@ -69317,6 +69498,15 @@ function ExpensesSection({
         try {
           window.db.ref("schoolshield/schools/" + sid + "/salaryPaidLog/" + key).remove();
         } catch (e) {}
+      } else if (key && sid && window.firebaseReady) {
+        const ref = window.db.ref("schoolshield/schools/" + sid + "/salaryPaidLog/" + key);
+        ref.once("value").then(s => {
+          const v = s.val();
+          if (v) return ref.set({
+            ...v,
+            amount: Math.max(0, (Number(v.amount) || 0) - (Number(gone.amount) || 0))
+          });
+        }).catch(e => console.warn("salary log", e));
       }
     }
     setExpenses(p => p.filter(e => e.id !== id));
@@ -70122,7 +70312,7 @@ ${vouchers}</REQUESTDATA>
       flexWrap: "wrap",
       alignItems: "center"
     }
-  }, Object.entries(FREQ_LABELS).map(([k, l]) => /*#__PURE__*/React.createElement("button", {
+  }, Object.entries(PL_PERIODS).map(([k, l]) => /*#__PURE__*/React.createElement("button", {
     key: k,
     onClick: () => setPlPeriod(k),
     style: {
@@ -70184,7 +70374,42 @@ ${vouchers}</REQUESTDATA>
       color: T.text,
       fontSize: 13
     }
-  })), /*#__PURE__*/React.createElement("button", {
+  })), (() => {
+    const due = addMoney(filterByPeriod((fees || []).filter(f => !f.isDiscount && !f.isTransportExclusion && !f.isAdmissionFeeExclusion && (!f.schoolId || sameId(f.schoolId, schoolId))).map(f => ({
+      date: f.dueDate || f.date,
+      amount: f.amount
+    })), plPeriod));
+    return /*#__PURE__*/React.createElement("div", {
+      style: {
+        width: "100%",
+        fontSize: 13,
+        color: T.text
+      }
+    }, "Accrual basis (due fees): income ", fmt(due + addMoney(plIncome.filter(e => String(e.id).indexOf("fee-") !== 0))), ", net ", fmt(due + addMoney(plIncome.filter(e => String(e.id).indexOf("fee-") !== 0)) - totalExpense), ". Neeche ka hisaab cash basis hai.");
+  })(), /*#__PURE__*/React.createElement("button", {
+    onClick: () => window.db && window.db.fs.collection("ledger").where("sid", "==", String(schoolId).replace("SCH_", "")).get().then(s => {
+      const q = v => '"' + String(v == null ? "" : v).replace(/^[=+@]/, "'$&").replace(/"/g, '""') + '"';
+      const rows = s.docs.map(d => ({
+        id: d.id,
+        ...d.data()
+      })).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+      const csv = ["Date,Type,Name,Amount,Method,By,ID"].concat(rows.map(r => [r.createdAt, r.type, r.name, r.amountPaise / 100, r.method, r.by, r.id].map(q).join(","))).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], {
+        type: "text/csv"
+      }));
+      a.download = "ledger.csv";
+      a.click();
+    }).catch(() => toast("Ledger read nahi hua", "error")),
+    style: {
+      padding: "8px 14px",
+      borderRadius: 8,
+      border: `1px solid ${T.border}`,
+      background: T.card,
+      color: T.text,
+      fontWeight: 700
+    }
+  }, "📒 Ledger Download"), /*#__PURE__*/React.createElement("button", {
     onClick: () => {
       const schoolName = (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.name) || "School";
       const win = window.open("", "", "width=800,height=700");
@@ -76302,14 +76527,34 @@ function EmployeesSection({
   const isPaid = function (emp) {
     return !!(salaryPaidLog && salaryPaidLog[paymentKey(emp.id, bulkMonth)]);
   };
-  const markPaid = function (empId, month, amount, mode) {
+  const markPaid = function (empId, month, amount, mode, bulk) {
     amount = parseFloat(amount) || 0;
     var logKey = paymentKey(empId, month);
+    var prev = salaryPaidLog && salaryPaidLog[logKey] || null;
+    var full = parseFloat((employees.find(function (e) {
+      return e.id === empId;
+    }) || {}).salary) || amount;
+    var left = Math.max(0, full - (prev ? Number(prev.amount) || 0 : 0));
+    if (!bulk) {
+      amount = Math.round(parseFloat(window.prompt("Kitni salary deni hai? (baaki " + left + ")", left)) * 100) / 100;
+      if (!(amount > 0 && amount <= left)) return false;
+    } else {
+      if (prev) return false;
+    }
     var entry = {
-      amount: amount,
+      amount: (prev ? Number(prev.amount) || 0 : 0) + amount,
       mode: mode || "Bank",
       date: new Date().toLocaleDateString("en-IN"),
-      time: new Date().toLocaleTimeString("en-IN")
+      time: new Date().toLocaleTimeString("en-IN"),
+      parts: (prev && prev.parts || (prev ? [{
+        amount: prev.amount,
+        date: prev.date,
+        mode: prev.mode
+      }] : [])).concat({
+        amount: amount,
+        date: new Date().toLocaleDateString("en-CA"),
+        mode: mode || "Bank"
+      })
     };
     var updatedLog = Object.assign({}, salaryPaidLog);
     updatedLog[logKey] = entry;
@@ -76342,12 +76587,19 @@ function EmployeesSection({
           type: "expense",
           category: "salary",
           salaryKey: logKey,
+          ledgerRef: (ssLedger("sal-" + logKey + "-" + Date.now(), {
+            type: "Salary Payment",
+            sourceId: logKey,
+            schoolId: mySchoolId,
+            name: empForSalary.name,
+            amount: -Math.abs(Number(amount) || 0)
+          }), logKey),
           name: "Salary — " + empForSalary.name + " (" + (empForSalary.role || empForSalary.designation || "Staff") + ") · " + monthLabel,
           amount: amount,
           date: new Date().toISOString().split("T")[0],
           frequency: "monthly",
-          note: "Auto-added on salary payment via " + (mode || "Bank") + (alreadyExists ? " [DUPLICATE]" : ""),
-          isDuplicate: alreadyExists
+          note: "Auto-added on salary payment via " + (mode || "Bank") + (alreadyExists && !prev ? " [DUPLICATE]" : ""),
+          isDuplicate: alreadyExists && !prev
         };
         var updated = [...existing, expEntry];
         if (window.firebaseReady && window.currentSchoolId) {
@@ -76375,7 +76627,7 @@ function EmployeesSection({
       const emp = employees.find(e => e.id === id);
       if (emp && !isPaid(emp)) {
         var mode = emp.upi ? "UPI" : emp.bankAccount ? "Bank Transfer" : "Cash";
-        markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, mode);
+        markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, mode, true);
         count++;
       }
     });
@@ -76874,7 +77126,7 @@ function EmployeesSection({
         }
       }, canEdit && !paid && emp.bankAccount && /*#__PURE__*/React.createElement("button", {
         onClick: () => {
-          markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Bank");
+          if (markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Bank") === false) return;
           saveEmployees([...employees]);
           toast(`✅ ${emp.name} payment done`, "success");
         },
@@ -76891,7 +77143,7 @@ function EmployeesSection({
         }
       }, "Pay"), canEdit && !paid && !emp.bankAccount && /*#__PURE__*/React.createElement("button", {
         onClick: () => {
-          markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Cash");
+          if (markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Cash") === false) return;
           saveEmployees([...employees]);
           toast(`✅ ${emp.name} cash payment recorded!`, "success");
         },
@@ -76923,7 +77175,21 @@ function EmployeesSection({
           display: "flex",
           gap: 4
         }
-      }, /*#__PURE__*/React.createElement("button", {
+      }, Number(pmt === null || pmt === void 0 ? void 0 : pmt.amount) < Number(emp.salary) && /*#__PURE__*/React.createElement("button", {
+        onClick: () => {
+          if (markPaid(emp.id, bulkMonth, 0, pmt.mode) !== false) toast("Kisht jama ho gayi", "success");
+        },
+        style: {
+          background: T.green,
+          color: "#fff",
+          border: "none",
+          borderRadius: 5,
+          padding: "3px 7px",
+          fontSize: 10,
+          fontWeight: 700,
+          cursor: "pointer"
+        }
+      }, "➕ Baaki ₹", Number(emp.salary) - Number(pmt.amount)), /*#__PURE__*/React.createElement("button", {
         onClick: () => {
           const newAmt = prompt("Enter new amount:", (pmt === null || pmt === void 0 ? void 0 : pmt.amount) || emp.salary);
           const newMode = prompt("Payment mode (Bank/Cash/UPI):", (pmt === null || pmt === void 0 ? void 0 : pmt.mode) || "Bank");
@@ -77348,7 +77614,7 @@ function EmployeesSection({
                   full: true
                 }, "❌ Cancel"), /*#__PURE__*/React.createElement(Btn, {
                   onClick: function () {
-                    markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "UPI");
+                    if (markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "UPI") === false) return;
                     saveEmployees([...employees]);
                     setModal(null);
                     toast("✅ " + emp.name + " UPI payment recorded (duplicate)!", "success");
@@ -77358,7 +77624,7 @@ function EmployeesSection({
                 }, "⚠️ Force Pay Anyway")))));
                 return;
               }
-              markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "UPI");
+              if (markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "UPI") === false) return;
               saveEmployees([...employees]);
               setModal(null);
               toast("✅ " + emp.name + " UPI payment recorded!", "success");
@@ -77563,7 +77829,7 @@ function EmployeesSection({
                   full: true
                 }, "❌ Cancel"), /*#__PURE__*/React.createElement(Btn, {
                   onClick: function () {
-                    markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Bank Transfer");
+                    if (markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Bank Transfer") === false) return;
                     saveEmployees([...employees]);
                     setModal(null);
                     toast("✅ " + emp.name + " bank transfer recorded (duplicate)!", "success");
@@ -77573,7 +77839,7 @@ function EmployeesSection({
                 }, "⚠️ Force Pay Anyway")))));
                 return;
               }
-              markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Bank Transfer");
+              if (markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Bank Transfer") === false) return;
               saveEmployees([...employees]);
               setModal(null);
               toast("✅ " + emp.name + " bank transfer recorded!", "success");
@@ -77690,7 +77956,7 @@ function EmployeesSection({
                   full: true
                 }, "❌ Cancel"), /*#__PURE__*/React.createElement(Btn, {
                   onClick: function () {
-                    markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Cash");
+                    if (markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Cash") === false) return;
                     saveEmployees([...employees]);
                     setModal(null);
                     toast("✅ " + emp.name + " cash payment recorded (duplicate)!", "success");
@@ -77700,7 +77966,7 @@ function EmployeesSection({
                 }, "⚠️ Force Pay Anyway")))));
                 return;
               }
-              markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Cash");
+              if (markPaid(emp.id, bulkMonth, parseFloat(emp.salary) || 0, "Cash") === false) return;
               saveEmployees([...employees]);
               setModal(null);
               toast("✅ " + emp.name + " cash payment recorded!", "success");
@@ -77729,7 +77995,21 @@ function EmployeesSection({
           gap: 4,
           flexShrink: 0
         }
-      }, /*#__PURE__*/React.createElement("button", {
+      }, Number(pmt === null || pmt === void 0 ? void 0 : pmt.amount) < Number(emp.salary) && /*#__PURE__*/React.createElement("button", {
+        onClick: () => {
+          if (markPaid(emp.id, bulkMonth, 0, pmt.mode) !== false) toast("Kisht jama ho gayi", "success");
+        },
+        style: {
+          background: T.green,
+          color: "#fff",
+          border: "none",
+          borderRadius: 5,
+          padding: "3px 7px",
+          fontSize: 10,
+          fontWeight: 700,
+          cursor: "pointer"
+        }
+      }, "➕ Baaki ₹", Number(emp.salary) - Number(pmt.amount)), /*#__PURE__*/React.createElement("button", {
         onClick: () => {
           const newAmt = prompt("Enter new amount:", (pmt === null || pmt === void 0 ? void 0 : pmt.amount) || emp.salary);
           const newMode = prompt("Payment mode (Bank/Cash/UPI):", (pmt === null || pmt === void 0 ? void 0 : pmt.mode) || "Bank");
