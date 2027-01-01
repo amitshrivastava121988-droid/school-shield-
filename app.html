@@ -7433,6 +7433,11 @@ input, select, textarea { font-family: 'Outfit', sans-serif; }
       transition: "background 0.3s"
     }
   }, /*#__PURE__*/React.createElement(TopBar, {
+    feeStrip: role === "parent" ? /*#__PURE__*/React.createElement(ParentFeeStrip, {
+      fees: fees,
+      students: students,
+      user: loggedInUser
+    }) : null,
     role: role,
     l: l,
     lang: lang,
@@ -10634,6 +10639,11 @@ function CollegePortal({
       background: T.bg
     }
   }, /*#__PURE__*/React.createElement(TopBar, {
+    feeStrip: role === "parent" ? /*#__PURE__*/React.createElement(ParentFeeStrip, {
+      fees: ctx.fees,
+      students: ctx.students,
+      user: ctx.loggedInUser
+    }) : null,
     role: role,
     l: ctx.l,
     lang: ctx.lang,
@@ -14717,7 +14727,64 @@ function Sidebar({
     currentSchool: currentSchool
   }));
 }
+// Parent ko apne bachche ki overdue aur 7 din ke andar aane wali fees
+function ssFeeAlerts(fees, students, user, today) {
+  if (!user) return [];
+  const mine = (students || []).filter(s => user.studentId ? String(s.id) === String(user.studentId) : user.phone && s.parentPhone === user.phone);
+  const last = new Date(today + "T00:00:00");
+  last.setDate(last.getDate() + 7);
+  const limit = last.toLocaleDateString("en-CA"),
+    out = [];
+  (fees || []).forEach(f => {
+    if (f.paid || f.status === "paid" || f.isDiscount || f.isSettled || f.isTransportExclusion || f.isAdmissionFeeExclusion || !(Number(f.amount) > 0) || !f.dueDate || f.dueDate > limit) return;
+    if (!mine.some(s => s.name === f.studentName && (!f.schoolId || !s.schoolId || sameId(f.schoolId, s.schoolId)))) return;
+    const late = f.dueDate < today,
+      date = f.dueDate.split("-").reverse().join("/");
+    out.push({
+      due: f.dueDate,
+      late,
+      text: (late ? "⚠️ Fees overdue: " : "🔔 Aane wali kisht: ") + f.studentName + " — " + (f.month || "Fee") + " ₹" + Number(f.amount).toLocaleString("en-IN") + (late ? " (last date " + date + " thi)" : f.dueDate === today ? " aaj jama karni hai" : " " + date + " tak jama karein")
+    });
+  });
+  return out.sort((a, b) => a.due.localeCompare(b.due));
+}
+function ParentFeeStrip({
+  fees,
+  students,
+  user
+}) {
+  const items = ssFeeAlerts(fees, students, user, new Date().toLocaleDateString("en-CA"));
+  if (!items.length) return null;
+  const late = items.some(i => i.late),
+    text = items.map(i => i.text).join("     ✦     ");
+  return /*#__PURE__*/React.createElement("div", {
+    style: {
+      overflow: "hidden",
+      whiteSpace: "nowrap",
+      background: late ? "#B91C1C" : "#B45309",
+      color: "#fff",
+      fontWeight: 700,
+      fontSize: 13,
+      padding: "7px 0"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "inline-block",
+      paddingLeft: "100%",
+      animation: "tickerScroll " + Math.max(14, text.length / 5) + "s linear infinite"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      paddingRight: 60
+    }
+  }, text), /*#__PURE__*/React.createElement("span", {
+    style: {
+      paddingRight: 60
+    }
+  }, text)));
+}
 function TopBar({
+  feeStrip,
   role,
   l,
   lang,
@@ -14897,7 +14964,7 @@ function TopBar({
       fontFamily: "Outfit,sans-serif",
       whiteSpace: "nowrap"
     }
-  }, "📞 ", currentSchool.contact)), role && role !== "superadmin" && (() => {
+  }, "📞 ", currentSchool.contact)), feeStrip, role && role !== "superadmin" && (() => {
     const schoolId = (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId) || null;
     const bdItems = todayBirthdays.map(p => ({
       icon: "🎂",
