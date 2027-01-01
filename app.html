@@ -7234,6 +7234,7 @@ input, select, textarea { font-family: 'Outfit', sans-serif; }
       setRole: setRole
     });
   }
+  window.ssSetExpenses = setExpenses;
   const ctx = {
     feeStructureRequests,
     setFeeStructureRequests,
@@ -28658,28 +28659,46 @@ function ssAddFee(rec, fees, setFees, feeStructure, students) {
     return true;
   };
   const lim = ssLimit(rec.studentName, rec.schoolId, fees, feeStructure, students);
-  if (!lim) return save();
-  const types = lim.items.map(i => (i.type || "").toLowerCase());
-  const typeOf = f => (f.feeItems && f.feeItems[0] && f.feeItems[0].type || f.type || "").toLowerCase();
+  const types = lim ? lim.items.map(i => (i.type || "").toLowerCase()) : null;
+  const typeOf = f => f.feeItems && f.feeItems[0] && f.feeItems[0].type || f.type || "Tuition Fee";
+  const inStr = t => !types || types.indexOf(String(t || "").toLowerCase()) !== -1;
   const added = num(rec.amount);
-  const addedStructure = (rec.feeItems || []).filter(i => types.indexOf((i.type || "").toLowerCase()) !== -1).reduce((a, i) => a + num(i.amount), 0);
-  if (lim.total + added <= lim.allowed) return save();
-  const pending = lim.records.filter(f => !f.paid && types.indexOf(typeOf(f)) !== -1).sort((a, b) => String(a.dueDate || "9999").localeCompare(String(b.dueDate || "9999")));
-  const adjusted = Math.min(addedStructure, pending.reduce((a, f) => a + num(f.amount), 0));
-  const newTotal = lim.total - adjusted + added;
-  if (newTotal > lim.allowed) return ssBlockExtra(lim.cls, lim.allowed, newTotal);
-  if (adjusted > 0 && !window.confirm(ssInr(adjusted) + " will be adjusted against pending installments, which will be closed as a One Time Settlement.\n\nAre you sure you want to continue?")) return false;
-  let left = adjusted;
+  const payItems = (rec.feeItems || []).filter(i => inStr(i.type));
+  const payable = payItems.reduce((a, i) => a + num(i.amount), 0);
+  const mine = (fees || []).filter(f => f.studentName === rec.studentName && (!f.schoolId || !rec.schoolId || sameId(f.schoolId, rec.schoolId)) && !f.isDiscount && !f.isTransportExclusion && !f.isAdmissionFeeExclusion);
+  // sabse purani due date pehle
+  const pending = mine.filter(f => !f.paid && num(f.amount) > 0 && inStr(typeOf(f))).sort((a, b) => String(a.dueDate || "9999").localeCompare(String(b.dueDate || "9999")));
+  if (!pending.length || payable <= 0) {
+    if (lim && lim.total + added > lim.allowed) return ssBlockExtra(lim.cls, lim.allowed, lim.total + added);
+    return save();
+  }
+  const due = pending.reduce((a, f) => a + num(f.amount), 0);
+  const used = Math.min(payable, due);
+  const extra = added - used;
+  if (lim && extra > 0 && lim.total + extra > lim.allowed) return ssBlockExtra(lim.cls, lim.allowed, lim.total + extra);
+  // One Time Settlement: pehle kuch jama nahi hua aur poori fees ek saath
+  const oneTime = !!lim && pending.length > 1 && payable >= due && due >= lim.allowed && !mine.some(f => f.paid && num(f.paidAmount || f.amount) > 0);
+  const today = new Date().toLocaleDateString("en-CA");
+  const paidInfo = amt => ({
+    paid: true,
+    status: "paid",
+    paidAmount: amt,
+    date: today,
+    paymentMethod: "Cash"
+  });
   const changed = {},
-    backup = [];
+    extraRecs = [],
+    lines = [];
+  let left = used,
+    n = 0;
   pending.forEach(f => {
     if (left <= 0) return;
     const amt = num(f.amount),
-      used = Math.min(left, amt);
-    left -= used;
-    backup.push(f);
-    const type = f.feeItems && f.feeItems[0] && f.feeItems[0].type || f.type || "Tuition Fee";
-    changed[f.id] = used === amt ? {
+      part = Math.min(left, amt),
+      type = typeOf(f);
+    left -= part;
+    lines.push((f.month || "Fee") + (f.dueDate ? " (" + f.dueDate + ")" : "") + ": " + ssInr(part) + (part < amt ? ", baaki " + ssInr(amt - part) : ""));
+    if (oneTime) changed[f.id] = {
       ...f,
       amount: 0,
       paidAmount: 0,
@@ -28692,21 +28711,70 @@ function ssAddFee(rec, fees, setFees, feeStructure, students) {
         type,
         amount: 0
       }]
-    } : {
+    };else if (part === amt) changed[f.id] = {
       ...f,
-      amount: amt - used,
-      feeItems: [{
-        type,
-        amount: amt - used
-      }]
-    };
+      ...paidInfo(amt)
+    };else {
+      changed[f.id] = {
+        ...f,
+        amount: amt - part,
+        feeItems: [{
+          type,
+          amount: amt - part
+        }]
+      };
+      extraRecs.push({
+        ...f,
+        ...paidInfo(part),
+        id: rec.id + ++n,
+        amount: part,
+        feeItems: [{
+          type,
+          amount: part
+        }]
+      });
+    }
   });
-  const newRec = adjusted > 0 ? {
+  if (!window.confirm(ssInr(used) + (oneTime ? " poori fees One Time Settlement me jama hogi:\n\n" : " in installments me jama honge (Cash):\n\n") + lines.join("\n") + (extra > 0 ? "\n\nBaaki " + ssInr(extra) + " alag entry banegi." : "") + "\n\nContinue?")) return false;
+  if (oneTime) extraRecs.push({
     ...rec,
+    ...paidInfo(used),
+    amount: used,
     isOneTimeSettlement: true,
-    settledBackup: backup
-  } : rec;
-  setFees(p => [...p.map(f => changed[f.id] || f), newRec]);
+    settledBackup: pending
+  });
+  if (extra > 0) {
+    const rest = (rec.feeItems || []).filter(i => !inStr(i.type));
+    extraRecs.push({
+      ...rec,
+      id: rec.id + 9999,
+      amount: extra,
+      feeItems: payable > used || !rest.length ? [{
+        type: "Other",
+        amount: extra
+      }] : rest
+    });
+  }
+  setFees(p => p.map(f => changed[f.id] || f).concat(extraRecs));
+  if (window.ssSetExpenses) window.ssSetExpenses(p => {
+    const list = [...(p || []), {
+      id: genId(),
+      schoolId: rec.schoolId,
+      type: "income",
+      category: "fees",
+      name: "Fees — " + rec.studentName,
+      amount: used,
+      date: today,
+      frequency: "monthly",
+      note: "Auto-added on fee payment (Cash)"
+    }];
+    if (window.firebaseReady && window.currentSchoolId) {
+      try {
+        window.db.ref("schoolshield/schools/" + window.currentSchoolId + "/expenses").set(JSON.stringify(list));
+      } catch (e) {}
+    }
+    return list;
+  });
   return true;
 }
 // ── Fee Structure changes need Principal approval ──
