@@ -28952,6 +28952,27 @@ function ssRefund(list, id) {
     })
   }, "Refund");
 }
+// Ek installment ke saare hisse ek card me: pending (ya pehla) card, baaki uske andar
+function ssGroupFees(list) {
+  const key = f => f.isDiscount || f.isSettled || f.isOneTimeSettlement ? "x" + f.id : f.studentName + "|" + (f.month || "") + "|" + (f.dueDate || "");
+  const groups = new Map();
+  list.forEach(f => {
+    const k = key(f);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(f);
+  });
+  return [...groups.values()].map(g => {
+    const head = g.find(f => !f.paid) || g[0];
+    return {
+      head,
+      parts: g.filter(f => f !== head && f.paid),
+      others: g.filter(f => f !== head && !f.paid)
+    };
+  }).flatMap(x => [x].concat(x.others.map(o => ({
+    head: o,
+    parts: []
+  }))));
+}
 function ssApplyFeeEdit(list, updated, kind) {
   const old = list.find(f => f.id === updated.id);
   if (!old || !old.paid) return list.map(f => f.id === updated.id ? updated : f);
@@ -28965,7 +28986,10 @@ function ssApplyFeeEdit(list, updated, kind) {
     name: old.studentName,
     amount: -diff
   });
-  if (!old.deposit) return list.map(f => f.id === updated.id ? updated : f);
+  if (old.isOneTimeSettlement) return list.map(f => f.id === updated.id ? {
+    ...updated,
+    paidAmount: now
+  } : f);
   const type = old.feeItems && old.feeItems[0] && old.feeItems[0].type || "Tuition Fee";
   const mk = a => ({
     amount: a,
@@ -29068,6 +29092,19 @@ function ssSyncSalaryExpense(key, empName, amount) {
 }
 function ssRemoveFee(list, id) {
   const dep = (list || []).find(f => f.id === id && f.deposit);
+  const rest = dep && list.find(f => f.id !== id && !f.paid && f.studentName === dep.studentName && f.schoolId === dep.schoolId && f.month === dep.month && f.dueDate === dep.dueDate);
+  if (rest) {
+    const a = (Number(rest.amount) || 0) + (Number(dep.amount) || 0),
+      type = rest.feeItems && rest.feeItems[0] && rest.feeItems[0].type || "Tuition Fee";
+    return list.filter(f => f !== dep).map(f => f === rest ? {
+      ...f,
+      amount: a,
+      feeItems: [{
+        type,
+        amount: a
+      }]
+    } : f);
+  }
   if (dep) return list.map(f => f.id === id ? {
     ...f,
     paid: false,
@@ -33529,9 +33566,12 @@ function FeesSection({
         textAlign: "center",
         padding: 20
       }
-    }, "No fee records found."), stuFees.filter(function (f) {
+    }, "No fee records found."), ssGroupFees(stuFees.filter(function (f) {
       return !f.isTransportExclusion && !f.isAdmissionFeeExclusion;
-    }).map(f => {
+    })).map(({
+      head: f,
+      parts
+    }) => {
       const isOD = !f.paid && !f.isDiscount && f.dueDate && new Date(f.dueDate) < new Date();
       const odDays = isOD ? Math.floor((new Date() - new Date(f.dueDate)) / 864e5) : 0;
       return /*#__PURE__*/React.createElement(Card, {
@@ -33830,7 +33870,56 @@ function FeesSection({
             opacity: !hasPhone ? 0.4 : 1
           }
         }, sent ? "✓ Sent" : isOverdue ? "📲 Overdue" : "📲 Remind");
-      })()))));
+      })()))), parts.map(p => /*#__PURE__*/React.createElement("div", {
+        key: p.id,
+        style: {
+          marginTop: 8,
+          paddingTop: 8,
+          borderTop: "1px dashed " + T.border
+        }
+      }, /*#__PURE__*/React.createElement("p", {
+        style: {
+          fontSize: 15,
+          fontWeight: 700,
+          color: T.green
+        }
+      }, "✅ ₹", Number(p.paidAmount || p.amount).toLocaleString("en-IN"), " paid · ", p.paymentMethod || "Cash", p.paidDate || p.date ? " · " + new Date(p.paidDate || p.date).toLocaleDateString("en-IN") : ""), canEditFees && /*#__PURE__*/React.createElement("div", {
+        style: {
+          display: "flex",
+          gap: 6,
+          flexWrap: "wrap",
+          marginTop: 4
+        }
+      }, /*#__PURE__*/React.createElement(Btn, {
+        onClick: e => {
+          e.stopPropagation();
+          openSingleFeeReceipt(p, students.find(s => s.name === p.studentName && sameId(s.schoolId, mySchoolId)), currentSchool, toast);
+        },
+        color: T.green,
+        small: true
+      }, "🧾 Receipt"), ["principal", "founder", "superadmin"].includes(role) && /*#__PURE__*/React.createElement(Btn, {
+        onClick: e => {
+          e.stopPropagation();
+          const next = ssRefund(fees, p.id);
+          if (next !== fees) setFees(next);
+        },
+        color: T.red,
+        small: true
+      }, "↩️ Refund"), /*#__PURE__*/React.createElement(Btn, {
+        onClick: e => {
+          e.stopPropagation();
+          editFee(p);
+        },
+        color: T.accent,
+        small: true
+      }, "✏️"), /*#__PURE__*/React.createElement(Btn, {
+        onClick: e => {
+          e.stopPropagation();
+          deleteFee(p.id);
+        },
+        color: T.red,
+        small: true
+      }, "🗑️")))));
     })), /*#__PURE__*/React.createElement("div", {
       style: {
         marginTop: 14
