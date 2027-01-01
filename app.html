@@ -28757,17 +28757,19 @@ function ssAddFee(rec, fees, setFees, feeStructure, students) {
   }
   setFees(p => p.map(f => changed[f.id] || f).concat(extraRecs));
   if (window.ssSetExpenses) window.ssSetExpenses(p => {
-    const list = [...(p || []), {
+    const paidNow = oneTime ? extraRecs.filter(f => f.paid) : Object.values(changed).filter(f => f.paid).concat(extraRecs.filter(f => f.paid));
+    const list = (p || []).concat(paidNow.map(f => ({
       id: genId(),
+      feeId: f.id,
       schoolId: rec.schoolId,
       type: "income",
       category: "fees",
-      name: "Fees — " + rec.studentName,
-      amount: used,
+      name: "Fees — " + f.studentName + " (" + (f.month || "") + ")",
+      amount: f.paidAmount,
       date: today,
       frequency: "monthly",
       note: "Auto-added on fee payment (Cash)"
-    }];
+    })));
     if (window.firebaseReady && window.currentSchoolId) {
       try {
         window.db.ref("schoolshield/schools/" + window.currentSchoolId + "/expenses").set(JSON.stringify(list));
@@ -28893,6 +28895,60 @@ function FeeStructureApprovals({
   }));
 }
 // Settlement entry delete hone par purani installments wapas
+// Fee delete hone par uski auto income entry bhi hatao
+function ssDropFeeIncome(fee) {
+  if (!fee || !window.ssSetExpenses) return;
+  window.ssSetExpenses(p => {
+    const list = p || [];
+    const isAuto = e => e.category === "fees" && e.type === "income" && String(e.note || "").indexOf("Auto-added") === 0 && (!e.schoolId || !fee.schoolId || sameId(e.schoolId, fee.schoolId));
+    let next = list.filter(e => !(e.feeId && e.feeId === fee.id));
+    if (next.length === list.length && (fee.paid || fee.status === "paid")) {
+      // purani entries me feeId nahi hai: naam + amount se ek entry
+      const amt = Number(fee.paidAmount || fee.amount) || 0;
+      const names = ["Fees — " + fee.studentName + " (" + (fee.month || "") + ")", "Fees — " + fee.studentName];
+      const i = list.findIndex(e => isAuto(e) && !e.feeId && names.indexOf(e.name) !== -1 && Number(e.amount) === amt);
+      if (i !== -1) next = list.filter((_, j) => j !== i);
+    }
+    if (next.length !== list.length && window.firebaseReady && window.currentSchoolId) {
+      try {
+        window.db.ref("schoolshield/schools/" + window.currentSchoolId + "/expenses").set(JSON.stringify(next));
+      } catch (e) {}
+    }
+    return next;
+  });
+}
+// Salary payment aur uski expense entry ko saath rakhna
+var SS_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function ssSalaryMatch(e, key, empName) {
+  if (e.category !== "salary") return false;
+  if (e.salaryKey) return e.salaryKey === key;
+  var month = key.slice(key.lastIndexOf("_") + 1).split("-");
+  var n = String(e.name || "");
+  return String(e.note || "").indexOf("Auto-added") === 0 && n.indexOf("Salary — " + empName + " (") === 0 && n.endsWith("· " + SS_MONTHS[parseInt(month[1], 10) - 1] + " " + month[0]);
+}
+// amount null = payment delete, warna nayi amount
+function ssSyncSalaryExpense(key, empName, amount) {
+  if (!window.ssSetExpenses) return;
+  window.ssSetExpenses(function (p) {
+    var done = false,
+      next = [];
+    (p || []).forEach(function (e) {
+      if (!ssSalaryMatch(e, key, empName)) next.push(e);else if (amount !== null && !done) {
+        done = true;
+        next.push({
+          ...e,
+          amount: amount
+        });
+      }
+    });
+    if (window.firebaseReady && window.currentSchoolId) {
+      try {
+        window.db.ref("schoolshield/schools/" + window.currentSchoolId + "/expenses").set(JSON.stringify(next));
+      } catch (e) {}
+    }
+    return next;
+  });
+}
 function ssRemoveFee(list, id) {
   const gone = list.find(f => f.id === id);
   const back = {};
@@ -32562,6 +32618,7 @@ function FeesSection({
         schoolId: mySchoolId,
         type: "income",
         category: "fees",
+        feeId: id,
         name: `Fees — ${fee.studentName} (${fee.month || ""})`,
         amount: fee.amount || 0,
         date: new Date().toISOString().split("T")[0],
@@ -32612,6 +32669,7 @@ function FeesSection({
             schoolId: mySchoolId,
             type: "income",
             category: "fees",
+            feeId: updated.id,
             name: `Fees — ${updated.studentName} (${updated.month || ""})`,
             amount: updated.paidAmount || updated.amount || 0,
             date: updated.date || new Date().toISOString().split("T")[0],
@@ -32654,6 +32712,7 @@ function FeesSection({
         schoolId: mySchoolId,
         type: "income",
         category: "fees",
+        feeId: updated.id,
         name: "Fees — " + updated.studentName + " (" + (updated.month || "") + ")",
         amount: updated.paidAmount || updated.amount || 0,
         date: today,
@@ -32681,6 +32740,7 @@ function FeesSection({
     var isPrincipal = ["principal", "founder", "superadmin"].includes(role);
     if (isPrincipal) {
       if (!window.confirm("Delete this fee record? This cannot be undone.")) return;
+      ssDropFeeIncome(feeRecord);
       setFees(function (p) {
         return ssRemoveFee(p, id);
       });
@@ -32717,6 +32777,9 @@ function FeesSection({
       return r.id === reqId;
     });
     if (!req) return;
+    ssDropFeeIncome(fees.find(function (f) {
+      return f.id === req.feeId;
+    }));
     setFees(function (p) {
       return ssRemoveFee(p, req.feeId);
     });
@@ -69199,14 +69262,15 @@ function ExpensesSection({
     end: plEnd
   } = getDateRange(plPeriod);
   const autoFeeIds = new Set(myExpenses.filter(e => e.type === "income" && e.category === "fees" && e.addedBy !== "manual").map(e => e.name));
+  const linkedFeeIds = new Set(myExpenses.map(e => e.feeId).filter(Boolean));
   const feeIncome = (fees || []).filter(f => {
     if (!f.paidDate && !f.date) return false;
     const d = new Date(f.paidDate || f.date);
     if (!(d >= plStart && d <= plEnd)) return false;
     if (f.status !== "paid" && !f.paid) return false;
     const autoKey = `Fees — ${f.studentName} (${f.month || ""})`;
-    return !autoFeeIds.has(autoKey);
-  }).reduce((s, f) => s + (Number(f.amount) || 0), 0);
+    return !f.noIncome && !linkedFeeIds.has(f.id) && !autoFeeIds.has(autoKey);
+  }).reduce((s, f) => s + (Number(f.paidAmount || f.amount) || 0), 0);
   const totalExpense = plExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const totalOtherIncome = plIncome.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const totalIncome = feeIncome + totalOtherIncome;
@@ -69223,6 +69287,30 @@ function ExpensesSection({
   const fmtDate = d => d ? new Date(d).toLocaleDateString("en-IN") : "-";
   const deleteEntry = id => {
     if (!window.confirm("Are you sure you want to delete this entry?")) return;
+    const gone = expenses.find(e => e.id === id);
+    if (gone && gone.category === "salary") {
+      let key = gone.salaryKey;
+      if (!key) {
+        const m = String(gone.name || "").match(/^Salary — (.+?) \(.*· (\w{3}) (\d{4})$/);
+        const emp = m && (employees || []).find(x => x.name === m[1] && (!gone.schoolId || !x.schoolId || sameId(x.schoolId, gone.schoolId)));
+        if (emp) key = emp.id + "_" + m[3] + "-" + String(SS_MONTHS.indexOf(m[2]) + 1).padStart(2, "0");
+      }
+      const name = (String(gone.name || "").match(/^Salary — (.+?) \(/) || [])[1] || "";
+      const sid = gone.schoolId || window.currentSchoolId;
+      if (key && sid && window.firebaseReady && !expenses.some(e => e.id !== id && ssSalaryMatch(e, key, name))) {
+        try {
+          window.db.ref("schoolshield/schools/" + sid + "/salaryPaidLog/" + key).remove();
+        } catch (e) {}
+      }
+    }
+    if (gone && gone.category === "fees" && gone.type === "income" && ctx.setFees) {
+      const match = f => gone.feeId ? f.id === gone.feeId : f.paid && "Fees — " + f.studentName + " (" + (f.month || "") + ")" === gone.name && Number(f.paidAmount || f.amount) === Number(gone.amount);
+      const hit = (fees || []).find(match);
+      if (hit) ctx.setFees(p => p.map(f => f.id === hit.id ? {
+        ...f,
+        noIncome: true
+      } : f));
+    }
     setExpenses(p => p.filter(e => e.id !== id));
     toast("Deleted ✓", "success");
   };
@@ -76142,7 +76230,7 @@ function EmployeesSection({
         try {
           setSalaryPaidLog(typeof val === "object" ? val : JSON.parse(val));
         } catch (e) {}
-      }
+      } else setSalaryPaidLog({});
     });
     return function () {
       _ref.off();
@@ -76193,6 +76281,7 @@ function EmployeesSection({
           schoolId: mySchoolId,
           type: "expense",
           category: "salary",
+          salaryKey: logKey,
           name: "Salary — " + empForSalary.name + " (" + (empForSalary.role || empForSalary.designation || "Staff") + ") · " + monthLabel,
           amount: amount,
           date: new Date().toISOString().split("T")[0],
@@ -76787,6 +76876,7 @@ function EmployeesSection({
               time: new Date().toLocaleTimeString("en-IN")
             };
             setSalaryPaidLog(_updatedLog2);
+            ssSyncSalaryExpense(paymentKey(emp.id, bulkMonth), emp.name, parseFloat(newAmt) || 0);
             if (window.firebaseReady && mySchoolId) {
               try {
                 window.db.ref("schoolshield/schools/" + mySchoolId + "/salaryPaidLog").set(_updatedLog2);
@@ -76813,6 +76903,7 @@ function EmployeesSection({
           if (window.confirm("Are you sure you want to delete payment record for " + emp.name + "?")) {
             var _updatedLog3 = Object.assign({}, salaryPaidLog);
             delete _updatedLog3[paymentKey(emp.id, bulkMonth)];
+            ssSyncSalaryExpense(paymentKey(emp.id, bulkMonth), emp.name, null);
             setSalaryPaidLog(_updatedLog3);
             if (window.firebaseReady && mySchoolId) {
               try {
@@ -77591,6 +77682,7 @@ function EmployeesSection({
               time: new Date().toLocaleTimeString("en-IN")
             };
             setSalaryPaidLog(_uLog);
+            ssSyncSalaryExpense(paymentKey(emp.id, bulkMonth), emp.name, parseFloat(newAmt) || 0);
             if (window.firebaseReady && mySchoolId) {
               try {
                 window.db.ref("schoolshield/schools/" + mySchoolId + "/salaryPaidLog").set(_uLog);
@@ -77617,6 +77709,7 @@ function EmployeesSection({
           if (window.confirm("Are you sure you want to delete payment record for " + emp.name + "?")) {
             var _updatedLog3 = Object.assign({}, salaryPaidLog);
             delete _updatedLog3[paymentKey(emp.id, bulkMonth)];
+            ssSyncSalaryExpense(paymentKey(emp.id, bulkMonth), emp.name, null);
             setSalaryPaidLog(_updatedLog3);
             if (window.firebaseReady && mySchoolId) {
               try {
