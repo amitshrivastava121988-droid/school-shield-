@@ -69207,13 +69207,29 @@ function ExpensesSection({
   const canView = canEdit || hasPermAccess(_emp, "expenses");
   const [view, setView] = useState("dashboard"); // dashboard | list | add | pl
   const [plPeriod, setPlPeriod] = useState("monthly");
+  const [plFrom, setPlFrom] = useState("");
+  const [plTo, setPlTo] = useState("");
+  const plLabel = plPeriod === "custom" ? "Custom" : FREQ_LABELS[plPeriod];
   const [filterCat, setFilterCat] = useState("all");
   const [filterType, setFilterType] = useState("all");
   const [filterDate, setFilterDate] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [selectedEntry, setSelectedEntry] = useState(null);
-  const myExpenses = expenses.filter(e => !e.schoolId || sameId(e.schoolId, schoolId));
+  // Fees ki income hamesha Paid fee records se; purani auto entries gini nahi jaati
+  const feeRows = (fees || []).filter(f => (f.paid || f.status === "paid") && !f.isDiscount && !f.isTransportExclusion && !f.isAdmissionFeeExclusion && (!f.schoolId || sameId(f.schoolId, schoolId)) && Number(f.paidAmount || f.amount) > 0).map(f => ({
+    id: "fee-" + f.id,
+    feeId: f.id,
+    schoolId: f.schoolId,
+    type: "income",
+    category: "fees",
+    name: "Fees — " + f.studentName + " (" + (f.month || "") + ")",
+    amount: Number(f.paidAmount || f.amount),
+    date: f.paidDate || f.date || f.dueDate,
+    frequency: "monthly",
+    note: "Fee record"
+  }));
+  const myExpenses = expenses.filter(e => (!e.schoolId || sameId(e.schoolId, schoolId)) && !(e.category === "fees" && e.type === "income" && String(e.note || "").indexOf("Auto-added") === 0)).concat(feeRows);
   const addedByMeta = {
     addedById: (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.id) || null,
     addedByName: (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.name) || "",
@@ -69226,18 +69242,23 @@ function ExpensesSection({
     if (period === "daily") {
       start.setHours(0, 0, 0, 0);
     } else if (period === "monthly") {
+      start.setDate(start.getDate() - 31);
+      start.setHours(0, 0, 0, 0);
+    } else if (period === "quarterly" || period === "sixmonth" || period === "yearly") {
+      const back = period === "quarterly" ? 3 : period === "sixmonth" ? 6 : 12;
+      const day = start.getDate();
       start.setDate(1);
+      start.setMonth(start.getMonth() - back);
+      start.setDate(Math.min(day, new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()));
       start.setHours(0, 0, 0, 0);
-    } else if (period === "quarterly") {
-      const q = Math.floor(start.getMonth() / 3);
-      start.setMonth(q * 3, 1);
+    } else if (period === "onetime") {
+      start.setFullYear(2000, 0, 1);
       start.setHours(0, 0, 0, 0);
-    } else if (period === "sixmonth") {
-      start.setMonth(start.getMonth() - 6, 1);
-      start.setHours(0, 0, 0, 0);
-    } else if (period === "yearly") {
-      start.setMonth(0, 1);
-      start.setHours(0, 0, 0, 0);
+    } else if (period === "custom") {
+      return {
+        start: new Date((plFrom || "2000-01-01") + "T00:00:00"),
+        end: plTo ? new Date(plTo + "T23:59:59") : end
+      };
     }
     return {
       start,
@@ -69261,16 +69282,7 @@ function ExpensesSection({
     start: plStart,
     end: plEnd
   } = getDateRange(plPeriod);
-  const autoFeeIds = new Set(myExpenses.filter(e => e.type === "income" && e.category === "fees" && e.addedBy !== "manual").map(e => e.name));
-  const linkedFeeIds = new Set(myExpenses.map(e => e.feeId).filter(Boolean));
-  const feeIncome = (fees || []).filter(f => {
-    if (!f.paidDate && !f.date) return false;
-    const d = new Date(f.paidDate || f.date);
-    if (!(d >= plStart && d <= plEnd)) return false;
-    if (f.status !== "paid" && !f.paid) return false;
-    const autoKey = `Fees — ${f.studentName} (${f.month || ""})`;
-    return !f.noIncome && !linkedFeeIds.has(f.id) && !autoFeeIds.has(autoKey);
-  }).reduce((s, f) => s + (Number(f.paidAmount || f.amount) || 0), 0);
+  const feeIncome = 0;
   const totalExpense = plExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const totalOtherIncome = plIncome.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const totalIncome = feeIncome + totalOtherIncome;
@@ -69286,6 +69298,10 @@ function ExpensesSection({
   const fmt = n => "₹" + Number(n).toLocaleString("en-IN");
   const fmtDate = d => d ? new Date(d).toLocaleDateString("en-IN") : "-";
   const deleteEntry = id => {
+    if (String(id).indexOf("fee-") === 0) {
+      toast("Ye fee record se aati hai. Fees me jaakar delete karein.", "error");
+      return;
+    }
     if (!window.confirm("Are you sure you want to delete this entry?")) return;
     const gone = expenses.find(e => e.id === id);
     if (gone && gone.category === "salary") {
@@ -69303,18 +69319,14 @@ function ExpensesSection({
         } catch (e) {}
       }
     }
-    if (gone && gone.category === "fees" && gone.type === "income" && ctx.setFees) {
-      const match = f => gone.feeId ? f.id === gone.feeId : f.paid && "Fees — " + f.studentName + " (" + (f.month || "") + ")" === gone.name && Number(f.paidAmount || f.amount) === Number(gone.amount);
-      const hit = (fees || []).find(match);
-      if (hit) ctx.setFees(p => p.map(f => f.id === hit.id ? {
-        ...f,
-        noIncome: true
-      } : f));
-    }
     setExpenses(p => p.filter(e => e.id !== id));
     toast("Deleted ✓", "success");
   };
   const editEntry = entry => {
+    if (String(entry.id).indexOf("fee-") === 0) {
+      toast("Ye fee record se aati hai. Fees me jaakar edit karein.", "error");
+      return;
+    }
     setModal(/*#__PURE__*/React.createElement(ExpenseFormModal, {
       onClose: () => setModal(null),
       schoolId: schoolId,
@@ -70124,7 +70136,55 @@ ${vouchers}</REQUESTDATA>
       cursor: "pointer",
       fontFamily: "Outfit,sans-serif"
     }
-  }, l)), /*#__PURE__*/React.createElement("button", {
+  }, l)), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      alignItems: "center",
+      flexWrap: "wrap",
+      width: "100%"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 12,
+      color: T.textMuted
+    }
+  }, "From"), /*#__PURE__*/React.createElement("input", {
+    type: "date",
+    value: plFrom,
+    onChange: e => {
+      setPlFrom(e.target.value);
+      setPlPeriod("custom");
+    },
+    style: {
+      background: T.card,
+      border: `1px solid ${T.border}`,
+      borderRadius: 8,
+      padding: "7px 8px",
+      color: T.text,
+      fontSize: 13
+    }
+  }), /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 12,
+      color: T.textMuted
+    }
+  }, "To"), /*#__PURE__*/React.createElement("input", {
+    type: "date",
+    value: plTo,
+    onChange: e => {
+      setPlTo(e.target.value);
+      setPlPeriod("custom");
+    },
+    style: {
+      background: T.card,
+      border: `1px solid ${T.border}`,
+      borderRadius: 8,
+      padding: "7px 8px",
+      color: T.text,
+      fontSize: 13
+    }
+  })), /*#__PURE__*/React.createElement("button", {
     onClick: () => {
       const schoolName = (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.name) || "School";
       const win = window.open("", "", "width=800,height=700");
@@ -70154,7 +70214,7 @@ ${vouchers}</REQUESTDATA>
       catBreakdown.forEach(cat => {
         expRows += "<tr><td>" + safe(cat.icon + " " + cat.label) + "</td><td style='text-align:right;color:red'>-Rs." + cat.total.toLocaleString("en-IN") + "</td></tr>";
       });
-      win.document.write("<!DOCTYPE html><html><head><title>P&L Report</title><style>body{font-family:Arial,sans-serif;padding:30px;color:#000}h1,h2{text-align:center}table{width:100%;border-collapse:collapse;margin-bottom:16px}td,th{padding:8px 10px;border:1px solid #ccc;font-size:13px}th{background:#f0f0f0}.net{font-size:18px;font-weight:bold;text-align:center;padding:12px;border:2px solid " + (netPL >= 0 ? "green" : "red") + ";color:" + (netPL >= 0 ? "green" : "red") + ";border-radius:8px;margin:12px 0}.bs{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-top:16px}.no-print{text-align:center;margin-top:16px}@media print{.no-print{display:none}}</style></head><body>" + "<h1>" + safe(schoolName) + "</h1>" + "<h2>P&L Report — " + safe(FREQ_LABELS[plPeriod] || plPeriod) + "</h2>" + "<p style='text-align:center;color:#666;font-size:12px'>" + plStart.toLocaleDateString("en-IN") + " to " + plEnd.toLocaleDateString("en-IN") + "</p>" + "<div class='net'>" + (netPL >= 0 ? "▲ NET PROFIT" : "▼ NET LOSS") + ": Rs." + Math.abs(netPL).toLocaleString("en-IN") + "</div>" + "<h3>Income (Grouped)</h3>" + "<table><tr><th>Category</th><th>Amount</th></tr>" + incRows + "<tr style='background:#e8f5e9'><th>Total Income</th><th style='color:green'>Rs." + totalIncome.toLocaleString("en-IN") + "</th></tr></table>" + "<h3>Expenses (Category Wise)</h3>" + "<table><tr><th>Category</th><th>Amount</th></tr>" + expRows + "<tr style='background:#ffebee'><th>Total Expense</th><th style='color:red'>Rs." + totalExpense.toLocaleString("en-IN") + "</th></tr></table>" + "<h3 style='text-align:center;margin-top:20px'>Balance Sheet — " + safe(FREQ_LABELS[plPeriod]) + "</h3>" + "<table><tr><th style='color:green;background:#e8f5e9'>Income Side</th><th style='color:red;background:#ffebee'>Expense Side</th></tr>" + "<tr><td>Fees: Rs." + feeIncome.toLocaleString("en-IN") + "</td><td>" + catBreakdown.map(c => safe(c.label) + ": Rs." + c.total.toLocaleString("en-IN")).join("<br>") + "</td></tr>" + "<tr><td style='font-weight:700;color:green'>Total: Rs." + totalIncome.toLocaleString("en-IN") + "</td><td style='font-weight:700;color:red'>Total: Rs." + totalExpense.toLocaleString("en-IN") + "</td></tr>" + "<tr><td colspan='2' style='text-align:center;font-weight:800;font-size:16px;color:" + (netPL >= 0 ? "green" : "red") + "'>NET " + (netPL >= 0 ? "PROFIT" : "LOSS") + ": Rs." + Math.abs(netPL).toLocaleString("en-IN") + "</td></tr></table>" + "<p style='font-size:11px;color:#999;text-align:center'>Generated on " + new Date().toLocaleDateString("en-IN") + " · SchoolShield</p>" + "<div class='no-print'><button onclick='window.print()'>Print / Save PDF</button><button onclick='window.close()'>Close</button></div>" + "</body></html>");
+      win.document.write("<!DOCTYPE html><html><head><title>P&L Report</title><style>body{font-family:Arial,sans-serif;padding:30px;color:#000}h1,h2{text-align:center}table{width:100%;border-collapse:collapse;margin-bottom:16px}td,th{padding:8px 10px;border:1px solid #ccc;font-size:13px}th{background:#f0f0f0}.net{font-size:18px;font-weight:bold;text-align:center;padding:12px;border:2px solid " + (netPL >= 0 ? "green" : "red") + ";color:" + (netPL >= 0 ? "green" : "red") + ";border-radius:8px;margin:12px 0}.bs{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-top:16px}.no-print{text-align:center;margin-top:16px}@media print{.no-print{display:none}}</style></head><body>" + "<h1>" + safe(schoolName) + "</h1>" + "<h2>P&L Report — " + safe(plLabel) + "</h2>" + "<p style='text-align:center;color:#666;font-size:12px'>" + plStart.toLocaleDateString("en-IN") + " to " + plEnd.toLocaleDateString("en-IN") + "</p>" + "<div class='net'>" + (netPL >= 0 ? "▲ NET PROFIT" : "▼ NET LOSS") + ": Rs." + Math.abs(netPL).toLocaleString("en-IN") + "</div>" + "<h3>Income (Grouped)</h3>" + "<table><tr><th>Category</th><th>Amount</th></tr>" + incRows + "<tr style='background:#e8f5e9'><th>Total Income</th><th style='color:green'>Rs." + totalIncome.toLocaleString("en-IN") + "</th></tr></table>" + "<h3>Expenses (Category Wise)</h3>" + "<table><tr><th>Category</th><th>Amount</th></tr>" + expRows + "<tr style='background:#ffebee'><th>Total Expense</th><th style='color:red'>Rs." + totalExpense.toLocaleString("en-IN") + "</th></tr></table>" + "<h3 style='text-align:center;margin-top:20px'>Balance Sheet — " + safe(plLabel) + "</h3>" + "<table><tr><th style='color:green;background:#e8f5e9'>Income Side</th><th style='color:red;background:#ffebee'>Expense Side</th></tr>" + "<tr><td>Fees: Rs." + feeIncome.toLocaleString("en-IN") + "</td><td>" + catBreakdown.map(c => safe(c.label) + ": Rs." + c.total.toLocaleString("en-IN")).join("<br>") + "</td></tr>" + "<tr><td style='font-weight:700;color:green'>Total: Rs." + totalIncome.toLocaleString("en-IN") + "</td><td style='font-weight:700;color:red'>Total: Rs." + totalExpense.toLocaleString("en-IN") + "</td></tr>" + "<tr><td colspan='2' style='text-align:center;font-weight:800;font-size:16px;color:" + (netPL >= 0 ? "green" : "red") + "'>NET " + (netPL >= 0 ? "PROFIT" : "LOSS") + ": Rs." + Math.abs(netPL).toLocaleString("en-IN") + "</td></tr></table>" + "<p style='font-size:11px;color:#999;text-align:center'>Generated on " + new Date().toLocaleDateString("en-IN") + " · SchoolShield</p>" + "<div class='no-print'><button onclick='window.print()'>Print / Save PDF</button><button onclick='window.close()'>Close</button></div>" + "</body></html>");
       win.document.close();
     },
     style: {
@@ -70195,7 +70255,7 @@ ${vouchers}</REQUESTDATA>
 <VOUCHERTYPENAME>Receipt</VOUCHERTYPENAME>
 <VOUCHERNUMBER>${vchCounter++}</VOUCHERNUMBER>
 <PARTYLEDGERNAME>Cash</PARTYLEDGERNAME>
-<NARRATION>Fees Collected — ${esc(FREQ_LABELS[plPeriod] || plPeriod)}</NARRATION>
+<NARRATION>Fees Collected — ${esc(plLabel)}</NARRATION>
 <ALLLEDGERENTRIES.LIST>
 <LEDGERNAME>Cash</LEDGERNAME>
 <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
@@ -70289,7 +70349,7 @@ ${vouchers}</REQUESTDATA>
       fontSize: 13,
       marginBottom: 4
     }
-  }, "Net Profit / Loss — ", FREQ_LABELS[plPeriod]), /*#__PURE__*/React.createElement("p", {
+  }, "Net Profit / Loss — ", plLabel), /*#__PURE__*/React.createElement("p", {
     style: {
       color: T.textMuted,
       fontSize: 11,
@@ -70660,7 +70720,7 @@ ${vouchers}</REQUESTDATA>
       borderBottom: `1px solid ${T.border}`,
       paddingBottom: 12
     }
-  }, "📋 Balance Sheet — ", FREQ_LABELS[plPeriod], " (", plStart.toLocaleDateString("en-IN"), " – ", plEnd.toLocaleDateString("en-IN"), ")"), /*#__PURE__*/React.createElement("div", {
+  }, "📋 Balance Sheet — ", plLabel, " (", plStart.toLocaleDateString("en-IN"), " – ", plEnd.toLocaleDateString("en-IN"), ")"), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
       gridTemplateColumns: "1fr 1fr",
