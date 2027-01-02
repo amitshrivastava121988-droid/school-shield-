@@ -1927,6 +1927,15 @@ const MODULE_ICON_ALIAS = {
   platformfinances: "expenses"
 };
 const MODULE_ICON_KEYS = new Set("accounts activities admissionenquiry alertsnotices alumni analytics backup canteen changepassword classmates classsettings dashboard datamanager disciplinereport discounts employees exams expenses feedback fees gallery healthcheckin healthgrowth homework hostelmanagement inventory leaves letterscerts library meetingmanager onlineclasses parentprofile pickup progress reachedhome results schoolpage schools sports staffdirectory staffpanic students supportsettings syllabus teachers timetable transport tripmanagement unifiedcalendar vacancies visitfollowups visitors webcam".split(" "));
+// menu kholne se pehle hi icons mangwa lo
+const SS_ICON_CACHE = [];
+setTimeout(function () {
+  MODULE_ICON_KEYS.forEach(function (k) {
+    const im = new Image();
+    im.src = "icons/" + k + ".svg";
+    SS_ICON_CACHE.push(im);
+  });
+}, 1200);
 function ModuleIcon({
   k,
   size,
@@ -15720,7 +15729,7 @@ function MainContent({
     ...ctx,
     fees: (ctx.fees || []).map(f => {
       const p = proofs.find(x => x.feeId === f.id);
-      return p && !f.paid ? {
+      return p ? {
         ...f,
         paymentScreenshot: p.url
       } : f;
@@ -32742,9 +32751,14 @@ ${isCollegeMode ? `<tr>
         textDecoration: "none",
         textAlign: "center"
       }
-    }, "Download"), /*#__PURE__*/React.createElement("button", {
+    }, "Download"), !f.paid && /*#__PURE__*/React.createElement("button", {
       "data-hold": "",
       onClick: function () {
+        ctx.setPayProofs(function (p) {
+          return (p || []).filter(function (x) {
+            return x.feeId !== f.id;
+          });
+        });
         setFees(function (p) {
           return p.map(function (x) {
             return x.id === f.id ? {
@@ -131834,7 +131848,7 @@ window.ssBuddyToggle=function(){off=!off;localStorage.setItem('ss_buddy_off',off
 enter();
 })();
 </script>
-<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V10';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
+<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V11';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
 <style>*{-webkit-tap-highlight-color:transparent}button,[role=button],a,img{touch-action:manipulation}</style>
 <script>
 /* badi JPEG photos upload se pehle chhoti */
