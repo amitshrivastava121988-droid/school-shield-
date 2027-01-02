@@ -26522,7 +26522,7 @@ function LeaveForm({
     onClose: onClose
   }, /*#__PURE__*/React.createElement(FormField, {
     label: isStaff ? "Applicant Name" : "Student Name"
-  }, /*#__PURE__*/React.createElement(FormInput, {
+  }, isStaff ? /*#__PURE__*/React.createElement(FormInput, {
     value: isStaff ? d.applicantName : d.studentName,
     onChange: v => setD(p => isStaff ? {
       ...p,
@@ -26532,8 +26532,19 @@ function LeaveForm({
       studentName: v
     }),
     placeholder: isStaff ? "Your name" : "Student name",
-    disabled: isStaff ? !!(loggedInUser !== null && loggedInUser !== void 0 && loggedInUser.name) : true
-  })), /*#__PURE__*/React.createElement(FormField, {
+    disabled: isStaff ? !!(loggedInUser !== null && loggedInUser !== void 0 && loggedInUser.name) : false
+  }) : /*#__PURE__*/React.createElement("div", {
+    style: {
+      padding: "10px 14px",
+      borderRadius: 8,
+      border: `1px solid ${T.border}`,
+      background: T.surface,
+      color: T.text,
+      fontSize: 15,
+      fontWeight: 700,
+      userSelect: "none"
+    }
+  }, "🔒 ", d.studentName || "Student link nahi hai")), /*#__PURE__*/React.createElement(FormField, {
     label: "Leave Type"
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -131593,7 +131604,7 @@ window.ssBuddyToggle=function(){off=!off;localStorage.setItem('ss_buddy_off',off
 enter();
 })();
 </script>
-<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V5';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
+<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V6';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
 <style>*{-webkit-tap-highlight-color:transparent}button,[role=button],a,img{touch-action:manipulation}</style>
 <style id="ss-fx">
 @property --ssa{syntax:'<angle>';inherits:false;initial-value:0deg}
