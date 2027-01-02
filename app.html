@@ -652,7 +652,7 @@ document.head.appendChild(earlyHideStyle);
         if (self._isSuper()) return self.col.where('k', '==', 'userAccounts').get().then(function (qs) { return self._accountsValue(qs); });
         return self._accountsDoc().get().then(function (s) { return s.exists ? parseV(s) : null; });
       }
-      return (isMyAtt(p) ? self._pickDoc(p.k, p.sid, myStu()) : self.col.doc(docIdOf(p))).get().then(function (s) { return self._withCreds(p, s.exists ? getIn(parseV(s), p.rest) : null); });
+      return (isMyAtt(p) ? self._pickDoc(p.k, p.sid, myStu()) : self.col.doc(docIdOf(p))).get().then(function (s) { var val = s.exists ? getIn(parseV(s), p.rest) : null; return isSchoolListPath(p) && (!p.rest || !p.rest.length) ? self._mergeSettings(val).then(function (v) { return self._withCreds(p, v); }) : self._withCreds(p, val); });
     });
   };
   // attendance: har student ki apni copy, parent sirf wahi padhta hai
@@ -670,9 +670,43 @@ document.head.appendChild(earlyHideStyle);
         .then(function () { self._att[id] = str; }, function (e) { console.warn('attendance copy failed', e); });
     });
   };
+  // school ke apne badlav: S_<sid>__schoolSettings (public list sirf Superadmin likhta hai)
+  var LOCKED_F = /^(id|schoolCode|accessCode|active)$|password|username|paid|plan|subscri|expir|trial|billing|discount/i;
+  function sidKey(v) { return String(v).replace('SCH_', ''); }
+  DB.prototype._setRef = function (sid) { return this.col.doc(docIdOf({ kind: 'S', sid: sid, k: 'schoolSettings' })); };
+  DB.prototype._mergeSettings = function (val) {
+    var self = this, w = val ? schoolArr(val) : null; if (!w) return Promise.resolve(val);
+    return Promise.all(w.arr.map(function (x) {
+      if (!x || x.id == null) return x;
+      return self._setRef(sidKey(x.id)).get().then(function (d) {
+        if (!d.exists) return x;
+        var o = JSON.parse(JSON.parse(d.data().v)), c = Object.assign({}, x);
+        Object.keys(o).forEach(function (f) { if (!LOCKED_F.test(f)) { if (o[f] === null) delete c[f]; else c[f] = o[f]; } });
+        return c;
+      }).catch(function () { return x; });
+    })).then(function (a) { return w.isStr ? JSON.stringify(a) : a; });
+  };
+  DB.prototype._saveSettings = function (p, mutate, mine) {
+    var self = this;
+    return self.col.doc(docIdOf(p)).get().then(function (d) {
+      var raw = d.exists ? parseV(d) : null;
+      return self._mergeSettings(raw).then(function (merged) {
+        var base = schoolArr(raw), next = schoolArr(mutate(merged));
+        var find = function (w) { return w && w.arr.filter(function (x) { return x && sidKey(x.id) === sidKey(mine); })[0]; };
+        var a = find(base), b = find(next); if (!a || !b) throw new Error('school not found');
+        var o = {};
+        Object.keys(Object.assign({}, a, b)).forEach(function (f) { if (!LOCKED_F.test(f) && JSON.stringify(a[f]) !== JSON.stringify(b[f])) o[f] = b[f] === undefined ? null : b[f]; });
+        return self._setRef(sidKey(mine)).set({ k: 'schoolSettings', id: '', sid: sidKey(mine), v: JSON.stringify(JSON.stringify(o)), t: self.fb.firestore.FieldValue.serverTimestamp() });
+      });
+    });
+  };
   DB.prototype._txn = function (p, mutate) {
     var self = this, docRef = self.col.doc(docIdOf(p));
     return self._ready.then(function () {
+      if (isSchoolListPath(p) && !self._isSuper() && self._mySid()) {
+        if (p.rest && p.rest.length) throw new Error('school list: sirf Superadmin');
+        return self._saveSettings(p, mutate, self._mySid());
+      }
       if (p && !p.container && p.kind === 'S' && p.k === 'alerts') {
         if (!p.rest || !p.rest.length) return self._saveAlerts(p.sid, mutate);
         return self._saveAlerts(p.sid, function (cur) { // push / ek alert ka update
@@ -858,7 +892,7 @@ document.head.appendChild(earlyHideStyle);
           else if (allAcc) val = db._accountsValue(s);
           else if (allPick) val = p.k === 'alerts' ? db._alertsValue(s, p.sid) : db._pickValue(p.k, s, p.sid);
           else val = s.exists ? getIn(parseV(s), p.rest) : null;
-          if (isSchoolListPath(p)) { db._withCreds(p, val).then(deliver, function () { deliver(val); }); } else deliver(val);
+          if (isSchoolListPath(p)) { db._mergeSettings(val).then(function (v) { return db._withCreds(p, v); }).then(deliver, function () { deliver(val); }); } else deliver(val);
         }, fail);
         if (entry.dead && entry.unsub) entry.unsub();
       }).catch(fail);
@@ -131648,7 +131682,7 @@ window.ssBuddyToggle=function(){off=!off;localStorage.setItem('ss_buddy_off',off
 enter();
 })();
 </script>
-<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V8';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
+<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V9';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
 <style>*{-webkit-tap-highlight-color:transparent}button,[role=button],a,img{touch-action:manipulation}</style>
 <script>
 /* badi JPEG photos upload se pehle chhoti */
