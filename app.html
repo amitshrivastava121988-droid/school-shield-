@@ -652,7 +652,22 @@ document.head.appendChild(earlyHideStyle);
         if (self._isSuper()) return self.col.where('k', '==', 'userAccounts').get().then(function (qs) { return self._accountsValue(qs); });
         return self._accountsDoc().get().then(function (s) { return s.exists ? parseV(s) : null; });
       }
-      return self.col.doc(docIdOf(p)).get().then(function (s) { return self._withCreds(p, s.exists ? getIn(parseV(s), p.rest) : null); });
+      return (isMyAtt(p) ? self._pickDoc(p.k, p.sid, myStu()) : self.col.doc(docIdOf(p))).get().then(function (s) { return self._withCreds(p, s.exists ? getIn(parseV(s), p.rest) : null); });
+    });
+  };
+  // attendance: har student ki apni copy, parent sirf wahi padhta hai
+  function isMyAtt(p) { return p && !p.container && p.kind === 'S' && p.k === 'attendanceLogs' && lowUser(); }
+  DB.prototype._mirrorAtt = function (sid, val) {
+    var self = this, all = val;
+    try { if (typeof all === 'string') all = JSON.parse(all); } catch (e) { return; }
+    self._att = self._att || {};
+    Object.keys(all || {}).forEach(function (key) {
+      if (key.indexOf('student_') !== 0) return;
+      var stu = key.slice(8), one = {}; one[key] = all[key];
+      var str = JSON.stringify(JSON.stringify(one)), id = sid + '@' + stu;
+      if (self._att[id] === str) return;
+      self._pickDoc('attendanceLogs', sid, stu).set({ k: 'attendanceLogs_s', id: stu, sid: sid, v: str, t: self.fb.firestore.FieldValue.serverTimestamp() })
+        .then(function () { self._att[id] = str; }, function (e) { console.warn('attendance copy failed', e); });
     });
   };
   DB.prototype._txn = function (p, mutate) {
@@ -682,7 +697,7 @@ document.head.appendChild(earlyHideStyle);
           });
         }
       }
-      return self.fs.runTransaction(function (tx) {
+      var done = self.fs.runTransaction(function (tx) {
         return tx.get(docRef).then(function (s) {
           var cur = s.exists ? parseV(s) : null, ex = s.exists ? s.data() : null;
           var nv = mutate(cur);
@@ -690,6 +705,7 @@ document.head.appendChild(earlyHideStyle);
           var credsOut = null;
           if (isSchoolListPath(p)) { var sp = splitSchoolCreds(nv); nv = sp.value; credsOut = sp.creds; }
           var str = JSON.stringify(nv);
+          if (p.kind === 'S' && p.k === 'attendanceLogs') self._attNext = { sid: p.sid, val: nv };
           if (str.length > 900000) throw new Error('SchoolShield: data too large for one record (' + p.k + ')');
           var sid = p.sid != null ? p.sid : (valueSid(nv) || (ex && ex.sid) || self._mySid() || '_g');
           var ts = self.fb.firestore.FieldValue.serverTimestamp();
@@ -705,6 +721,11 @@ document.head.appendChild(earlyHideStyle);
           }
           setMain();
         });
+      });
+      return done.then(function (r) {
+        var n = self._attNext;
+        if (n && p.k === 'attendanceLogs') { self._attNext = null; self._mirrorAtt(n.sid, n.val); }
+        return r;
       });
     });
   };
@@ -830,7 +851,7 @@ document.head.appendChild(earlyHideStyle);
         var allPick = isSplitPath(p) && !lowUser();
         if (isSplitPath(p) && p.k === 'students' && lowUser()) db._loadStars(p.sid);
         if (isSplitPath(p) && p.k === 'alerts' && lowUser()) { entry.unsub = db._listenAlerts(p.sid, deliver, fail); if (entry.dead) entry.unsub(); return; }
-        var target = isSplitPath(p) ? (allPick ? db._pickQuery(p.k, p.sid) : db._pickDoc(p.k, p.sid, myStu())) : p.container ? db._containerQuery(p.container) : allAcc ? db.col.where('k', '==', 'userAccounts') : isAccountsPath(p) ? db._accountsDoc() : db.col.doc(docIdOf(p));
+        var target = isMyAtt(p) ? db._pickDoc(p.k, p.sid, myStu()) : isSplitPath(p) ? (allPick ? db._pickQuery(p.k, p.sid) : db._pickDoc(p.k, p.sid, myStu())) : p.container ? db._containerQuery(p.container) : allAcc ? db.col.where('k', '==', 'userAccounts') : isAccountsPath(p) ? db._accountsDoc() : db.col.doc(docIdOf(p));
         entry.unsub = target.onSnapshot(function (s) {
           var val;
           if (p.container) val = db._assemble(p.container, s);
@@ -131627,7 +131648,7 @@ window.ssBuddyToggle=function(){off=!off;localStorage.setItem('ss_buddy_off',off
 enter();
 })();
 </script>
-<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V7';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
+<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V8';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
 <style>*{-webkit-tap-highlight-color:transparent}button,[role=button],a,img{touch-action:manipulation}</style>
 <script>
 /* badi JPEG photos upload se pehle chhoti */
