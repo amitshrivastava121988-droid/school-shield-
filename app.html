@@ -31344,6 +31344,28 @@ function FeeDueTab({
   const payAmt = useCustomAmt && parseFloat(customAmt) > 0 ? parseFloat(customAmt) : selectedAmt;
   const canPay = payAmt > 0;
   const toggleId = id => setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  if (dueFees.length === 0 && totalBalance > 0) return /*#__PURE__*/React.createElement("div", {
+    style: {
+      background: T.card,
+      border: `1px solid ${T.border}`,
+      borderRadius: 16,
+      padding: "32px 20px",
+      textAlign: "center",
+      marginTop: 8
+    }
+  }, /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontWeight: 700,
+      color: T.red,
+      fontSize: 19
+    }
+  }, "Bakaya: ", fmt(totalBalance)), /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 14,
+      color: T.textMuted,
+      marginTop: 6
+    }
+  }, "Is rakam ki installment school ne abhi nahi banayi hai. School se sampark karein."));
   if (dueFees.length === 0) return /*#__PURE__*/React.createElement("div", {
     style: {
       background: T.card,
@@ -31921,9 +31943,13 @@ function ParentFeesView({
     if (na !== nb) return na - nb;
     return (a.dueDate || "").localeCompare(b.dueDate || "");
   });
-  const totalFees = myFees.reduce((s, f) => s + (Number(f.amount) || 0), 0);
-  const totalPaid = myFees.filter(f => f.paid).reduce((s, f) => s + (Number(f.paidAmount || f.amount) || 0), 0);
-  const totalBalance = totalFees - totalPaid;
+  // Principal wale hisaab jaisa: saal ki fees structure se
+  const recordTotal = myFees.filter(f => !f.isDiscount).reduce((s, f) => s + (Number(f.amount) || 0), 0);
+  const myStruct = (feeStructure || []).find(x => x.class === (myChild === null || myChild === void 0 ? void 0 : myChild.class) && (!x.schoolId || sameId(x.schoolId, mySchoolId)) && (x.session === ssSession() || !x.session));
+  const discountTotal = myFees.filter(f => f.isDiscount).reduce((s, f) => s + (Number(f.discount) || 0), 0);
+  const totalFees = Math.max(0, (Number(myStruct === null || myStruct === void 0 ? void 0 : myStruct.total) > 0 ? Number(myStruct.total) : recordTotal) - discountTotal);
+  const totalPaid = myFees.filter(f => (f.paid || f.status === "paid") && !f.isDiscount).reduce((s, f) => s + (Number(f.paidAmount || f.amount) || 0), 0);
+  const totalBalance = Math.max(0, totalFees - totalPaid);
   const paidPct = totalFees > 0 ? Math.round(totalPaid / totalFees * 100) : 0;
   const [view, setView] = React.useState("summary");
   const fmt = n => `₹${Number(n || 0).toLocaleString("en-IN")}`;
@@ -131878,7 +131904,7 @@ window.ssBuddyToggle=function(){off=!off;localStorage.setItem('ss_buddy_off',off
 enter();
 })();
 </script>
-<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V13';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
+<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V14';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
 <style>*{-webkit-tap-highlight-color:transparent}button,[role=button],a,img{touch-action:manipulation}</style>
 <script>
 /* badi JPEG photos upload se pehle chhoti */
