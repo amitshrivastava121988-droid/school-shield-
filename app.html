@@ -15632,18 +15632,19 @@ function PayApprovals({
     f: (ctx.fees || []).find(x => x.id === p.feeId)
   })).filter(x => x.f && !x.f.paid);
   if (!list.length) return null;
-  const approve = f => {
+  const approve = (f, p) => {
     var _ctx$loggedInUser5, _ctx$loggedInUser6, _ctx$loggedInUser7;
+    const ts = p.ts;
     const who = (((_ctx$loggedInUser5 = ctx.loggedInUser) === null || _ctx$loggedInUser5 === void 0 ? void 0 : _ctx$loggedInUser5.name) || ((_ctx$loggedInUser6 = ctx.loggedInUser) === null || _ctx$loggedInUser6 === void 0 ? void 0 : _ctx$loggedInUser6.username) || "Staff") + " (" + ctx.role + ")";
     const sid = String(f.schoolId || ((_ctx$loggedInUser7 = ctx.loggedInUser) === null || _ctx$loggedInUser7 === void 0 ? void 0 : _ctx$loggedInUser7.schoolId) || "").replace("SCH_", "");
     const fs = window.firebase.firestore();
-    const ref = fs.collection("kv").doc("S_" + sid + "__payLock_" + f.id);
+    const ref = fs.collection("kv").doc("S_" + sid + "__payLock_" + f.id + "_" + p.ts);
     setBusy(f.id);
     // jo pehle lock banaye wahi approve karta hai
     fs.runTransaction(tx => tx.get(ref).then(d => {
       if (d.exists) throw new Error("done");
       tx.set(ref, {
-        k: "payLock_" + f.id,
+        k: "payLock_" + f.id + "_" + p.ts,
         id: "",
         sid: sid,
         v: who,
@@ -15660,8 +15661,8 @@ function PayApprovals({
         paymentMethod: "Online",
         approvedBy: who
       } : x));
-      ctx.setExpenses && ctx.setExpenses(p => (p || []).some(e => e.feeId === f.id) ? p : [...(p || []), {
-        id: "inc_" + f.id,
+      ctx.setExpenses && ctx.setExpenses(p => (p || []).some(e => e.id === "inc_" + f.id + "_" + ts) ? p : [...(p || []), {
+        id: "inc_" + f.id + "_" + ts,
         schoolId: f.schoolId,
         type: "income",
         category: "fees",
@@ -15709,7 +15710,7 @@ function PayApprovals({
     }
   }, /*#__PURE__*/React.createElement("b", null, x.f.studentName), /*#__PURE__*/React.createElement("div", null, x.f.month, " • ₹", x.f.amount)), /*#__PURE__*/React.createElement("button", {
     disabled: !!busy,
-    onClick: () => approve(x.f),
+    onClick: () => approve(x.f, x.p),
     style: {
       border: 0,
       borderRadius: 10,
@@ -32779,7 +32780,7 @@ ${isCollegeMode ? `<tr>
         cursor: "pointer",
         fontFamily: "Outfit,sans-serif"
       }
-    }, "Delete"))) : /*#__PURE__*/React.createElement("div", {
+    }, "Delete"))) : f.paid ? null : /*#__PURE__*/React.createElement("div", {
       style: {
         border: "1px dashed " + T.border,
         borderRadius: 8,
@@ -131848,7 +131849,7 @@ window.ssBuddyToggle=function(){off=!off;localStorage.setItem('ss_buddy_off',off
 enter();
 })();
 </script>
-<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V11';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
+<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V12';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
 <style>*{-webkit-tap-highlight-color:transparent}button,[role=button],a,img{touch-action:manipulation}</style>
 <script>
 /* badi JPEG photos upload se pehle chhoti */
