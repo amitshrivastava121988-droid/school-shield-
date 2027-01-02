@@ -15523,6 +15523,18 @@ function MainContent({
   section,
   ctx
 }) {
+  // Parent/student: naam hamesha apne linked bachche ka
+  if ((ctx.role === "parent" || ctx.role === "student") && ctx.loggedInUser && ctx.loggedInUser.studentId) {
+    const child = (ctx.students || []).find(s => String(s.id) === String(ctx.loggedInUser.studentId));
+    if (child) ctx = {
+      ...ctx,
+      loggedInUser: {
+        ...ctx.loggedInUser,
+        studentName: child.name,
+        studentClass: child.class
+      }
+    };
+  }
   var T = window.__SS_THEME || {
     bg: "#08090E",
     card: "#141820",
@@ -25163,6 +25175,18 @@ function LeavesSection({
     setEditPolicy(false);
   }
   const addLeave = d => {
+    if (role === "parent" || role === "student") {
+      if (!(loggedInUser !== null && loggedInUser !== void 0 && loggedInUser.studentName) || !(loggedInUser !== null && loggedInUser !== void 0 && loggedInUser.studentId)) {
+        toast("Aapke account se student link nahi hai. School se sampark karein.", "error");
+        return;
+      }
+      d = {
+        ...d,
+        studentName: loggedInUser.studentName,
+        applicantName: "",
+        isStaffLeave: false
+      };
+    }
     const newLeave = {
       id: Date.now(),
       ...d,
@@ -26508,7 +26532,7 @@ function LeaveForm({
       studentName: v
     }),
     placeholder: isStaff ? "Your name" : "Student name",
-    disabled: isStaff ? !!(loggedInUser !== null && loggedInUser !== void 0 && loggedInUser.name) : !!(loggedInUser !== null && loggedInUser !== void 0 && loggedInUser.studentName)
+    disabled: isStaff ? !!(loggedInUser !== null && loggedInUser !== void 0 && loggedInUser.name) : true
   })), /*#__PURE__*/React.createElement(FormField, {
     label: "Leave Type"
   }, /*#__PURE__*/React.createElement("div", {
@@ -131569,9 +131593,11 @@ window.ssBuddyToggle=function(){off=!off;localStorage.setItem('ss_buddy_off',off
 enter();
 })();
 </script>
+<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V5';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
+<style>*{-webkit-tap-highlight-color:transparent}button,[role=button],a,img{touch-action:manipulation}</style>
 <style id="ss-fx">
 @property --ssa{syntax:'<angle>';inherits:false;initial-value:0deg}
-button[data-fx]{transition:translate .18s cubic-bezier(.2,.8,.2,1),scale .09s,filter .2s!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -2px 0 rgba(0,0,0,.08),0 4px 10px rgba(40,30,90,.16)!important}
+button[data-fx]{transition:scale .06s!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -2px 0 rgba(0,0,0,.08),0 4px 10px rgba(40,30,90,.16)!important}
 button[data-fx]:active{scale:.94;filter:brightness(.94);box-shadow:inset 0 3px 7px rgba(0,0,0,.25)!important}
 button[data-fxr]{position:relative;isolation:isolate}
 button[data-fxp]{padding-right:30px!important}
@@ -131580,7 +131606,7 @@ button[data-fxp]::after{content:"";position:absolute;inset:0;border-radius:inher
 button[data-fxp]:hover::after{background-position:right 8px center,200% 0}
 @keyframes ssbeam{to{--ssa:360deg}}
 @keyframes ssshim{0%,55%{background-position:right 13px center,180% 0}100%{background-position:right 13px center,-80% 0}}
-[data-fxglass]{backdrop-filter:blur(14px) saturate(1.6);-webkit-backdrop-filter:blur(14px) saturate(1.6);background-color:rgba(255,255,255,.45)!important;box-shadow:0 0 22px rgba(139,108,246,.35),inset 0 1px 0 rgba(255,255,255,.8)!important}
+[data-fxglass]{box-shadow:0 0 22px rgba(139,108,246,.35),inset 0 1px 0 rgba(255,255,255,.8)!important}
 .ssx{position:fixed;z-index:2147483000;pointer-events:none}
 .sspill{border:2px solid #8b6cf6;box-shadow:0 0 14px rgba(139,108,246,.6);transition:all .35s cubic-bezier(.3,1.3,.5,1)}
 .ssm{display:flex;align-items:center;justify-content:center;gap:8px;color:#fff;font:700 14px sans-serif;background:#4f46e5;transition:background .3s}
@@ -131606,12 +131632,12 @@ function tag(){
     if(r.width>=120&&r.height>=28&&PRIMARY.test(b.textContent)){if(s.position==='static')b.setAttribute('data-fxr','');b.setAttribute('data-fxp','');}
   });
   /* top bar and bottom dock get frosted glass */
-  document.querySelectorAll('#root div:not([data-fxc]),#root nav:not([data-fxc])').forEach(function(d){
+  document.querySelectorAll('#root div[style*="position: fixed"]:not([data-fxc]),#root div[style*="position: sticky"]:not([data-fxc]),#root nav:not([data-fxc])').forEach(function(d){
     var s=d.style.position; if(s!=='fixed'&&s!=='sticky')return; d.setAttribute('data-fxc','');
     var r=d.getBoundingClientRect(); if(r.width>innerWidth*.8&&r.height>30&&r.height<130&&(r.top<5||r.bottom>innerHeight-5))d.setAttribute('data-fxglass','');
   });
 }
-var t; new MutationObserver(function(){clearTimeout(t);t=setTimeout(tag,150)}).observe(document.documentElement,{childList:true,subtree:true});
+var t; new MutationObserver(function(){if(!t)t=setTimeout(function(){t=0;(window.requestIdleCallback||setTimeout)(tag)},400)}).observe(document.documentElement,{childList:true,subtree:true});
 /* magnetic pull, mouse only */
 var mag;
 if(matchMedia('(pointer:fine)').matches)addEventListener('mousemove',function(e){
@@ -131619,51 +131645,6 @@ if(matchMedia('(pointer:fine)').matches)addEventListener('mousemove',function(e)
   if(mag&&mag!==b){mag.style.translate='';} mag=b; if(!b)return;
   var r=b.getBoundingClientRect(); b.style.translate=((e.clientX-r.left-r.width/2)*.12).toFixed(1)+'px '+((e.clientY-r.top-r.height/2)*.18).toFixed(1)+'px';
 },{passive:true});
-function box(cls){var d=document.createElement('div');d.className='ssx '+cls;document.body.appendChild(d);return d}
-function over(d,r){d.style.left=r.left+'px';d.style.top=r.top+'px';d.style.width=r.width+'px';d.style.height=r.height+'px'}
-/* spinner, then green tick only if the screen or form really closed */
-function morph(b){
-  var r=b.getBoundingClientRect(), d=box('ssm'), n=0; over(d,r); d.style.borderRadius=getComputedStyle(b).borderRadius; d.innerHTML='<i></i>';
-  var iv=setInterval(function(){
-    n++; var gone=!b.isConnected||!b.getClientRects().length;
-    if(gone){clearInterval(iv);d.className='ssx ssm ok';d.textContent='✓ Done';setTimeout(function(){d.remove()},800)}
-    else if(n>12){clearInterval(iv);d.remove()}
-  },150);
-}
-var pill;
-addEventListener('click',function(e){
-  var b=e.target.closest&&e.target.closest('button'); if(!b)return;
-  if(b.hasAttribute('data-fxp')){ if(/login/i.test(b.textContent))check(); else morph(b); }
-  var p=b.parentElement; if(p&&p.querySelectorAll(':scope>button').length>=3){
-    if(!pill)pill=box('sspill'); var r=b.getBoundingClientRect(); pill.style.display='block'; pill.style.borderRadius=getComputedStyle(b).borderRadius; over(pill,r);
-    clearTimeout(pill.t); pill.t=setTimeout(function(){pill.style.display='none'},900);
-  }
-},true);
-/* password tiles */
-var inp,row,busy;
-function draw(){
-  if(!inp||!row)return; var n=Math.min(inp.value.length,14);
-  while(row.children.length>n)row.lastChild.remove();
-  while(row.children.length<n){var x=document.createElement('b');x.textContent='•';row.appendChild(x)}
-}
-function follow(){ if(!row)return; if(inp.isConnected){var r=inp.getBoundingClientRect();row.style.left=r.left+'px';row.style.width=r.width+'px';row.style.top=(r.top-50)+'px';} requestAnimationFrame(follow) }
-function drop(){ if(!row)return; row.remove(); if(inp&&inp.parentElement)inp.parentElement.style.marginTop=''; row=inp=null; busy=false }
-addEventListener('focusin',function(e){
-  var i=e.target; if(!i.matches||!i.matches('input[type=password]')||i===inp)return; drop();
-  inp=i; i.parentElement.style.marginTop='50px'; row=box('sstiles'); draw(); follow();
-});
-addEventListener('input',function(e){ if(e.target===inp){row.classList.remove('bad');draw()} },true);
-addEventListener('focusout',function(e){ if(e.target===inp)setTimeout(function(){ if(!busy&&inp&&document.activeElement!==inp&&!inp.value)drop() },300) });
-addEventListener('keydown',function(e){ if(e.key==='Enter'&&e.target===inp)check() },true);
-function check(){
-  if(!inp||!inp.value||busy)return; busy=true; var i=inp, n=0, before=(document.body.innerText.match(/wrong|invalid|incorrect|galat/gi)||[]).length;
-  var iv=setInterval(function(){
-    n++;
-    if(!i.isConnected){clearInterval(iv);var rw=row;rw.classList.add('good');[].forEach.call(rw.children,function(c,k){c.style.transitionDelay=k*60+'ms'});row=inp=null;busy=false;setTimeout(function(){rw.remove()},1400);return}
-    if((document.body.innerText.match(/wrong|invalid|incorrect|galat/gi)||[]).length>before){clearInterval(iv);row.classList.add('bad');busy=false}
-    else if(n>50){clearInterval(iv);busy=false}
-  },200);
-}
 })();
 </script>
 </body>
