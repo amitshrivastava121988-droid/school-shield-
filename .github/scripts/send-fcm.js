@@ -76,8 +76,30 @@ async function parentKeys(sid, studentId, parentPhone) {
   return [...keys];
 }
 
+// Fees wale staff ke token (sirf diye gaye role, sirf usi school ke)
+async function staffKeys(sid, roles) {
+  const keys = new Set();
+  const eq = (field, value) => ({ fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: value } } });
+  for (const role of roles) {
+    for (const school of [sid, 'SCH_' + sid]) {
+      const rows = await api('POST', DOCS + ':runQuery', {
+        structuredQuery: { from: [{ collectionId: 'users' }], where: { compositeFilter: { op: 'AND', filters: [eq('schoolId', school), eq('role', role)] } } }
+      });
+      for (const u of rows.filter((x) => x.document).map((x) => x.document)) {
+        if (u.fields?.active?.booleanValue === false) continue;
+        const acc = parse(str(u, 'acc')) || {};
+        [acc.phone, str(u, 'username')].filter(Boolean).forEach((k) => keys.add(safeKey(k)));
+      }
+    }
+  }
+  return [...keys];
+}
+
 async function tokensFor(t, sid) {
   const all = (await kvValue(`S_${encodeURIComponent(sid)}__fcmTokens`)) || {};
+  if (Array.isArray(t.forStaff)) {
+    return [...new Set((await staffKeys(sid, t.forStaff)).map((k) => all[k]?.token).filter(Boolean))];
+  }
   const studentId = t.studentId || t.forStudentId;
   if (studentId === 'ALL' || t.isAll) return [...new Set(Object.values(all).map((v) => v?.token).filter(Boolean))];
   if (t.forEmployee) return [];
