@@ -373,7 +373,7 @@ document.head.appendChild(earlyHideStyle);
   };
 
   // ---------- pickups: har student ka alag doc (S_<sid>__pickups@<studentId>) ----------
-  var SPLIT = { pickups: 1, medicals: 1, leaves: 1, fees: 1, students: 1, chats: 1, alerts: 1 };
+  var SPLIT = { payProofs: 1, pickups: 1, medicals: 1, leaves: 1, fees: 1, students: 1, chats: 1, alerts: 1 };
   function isSplitPath(p) { return p && !p.container && p.kind === 'S' && SPLIT[p.k] === 1 && (!p.rest || !p.rest.length); }
   function lowUser() { var pf = root.__ssMyProf; return !!pf && (pf.role === 'parent' || pf.role === 'student'); }
   function myStu() { var pf = root.__ssMyProf; return pf && pf.studentId != null ? String(pf.studentId) : ''; }
@@ -1744,7 +1744,7 @@ const MIGRATED_KEY = "ss_cache_migrated_v5"; // v27: schoolList path fix
 if (localStorage.getItem(MIGRATED_KEY)) return;
 const SCHOOL_SPECIFIC_KEYS = ["students","teachers","notices","alerts","leaves","homework",
 "buses","fees","expenses","pickups","medicals","remarks","exams","timetable",
-"canteen","gallery","chats","attendanceLogs",
+"canteen","gallery","chats","attendanceLogs","payProofs",
 "library","syllabus","schoolPageData","thoughtOfDay","disciplineLog","schoolEvents",
 "onlineClasses","trips","polls","ptmSchedules","schoolRatings"];
 SCHOOL_SPECIFIC_KEYS.forEach(k => {
@@ -6735,6 +6735,7 @@ function App() {
   window.__ssSetSchools = setSchools;
   const [decisionHistory, setDecisionHistory] = usePersist("decisionHistory", []);
   const [attendanceLogs, setAttendanceLogs] = usePersist("attendanceLogs", {});
+  const [payProofs, setPayProofs] = usePersist("payProofs", []);
   React.useEffect(function () {
     window.ssAttCallback = function (attKey, today, entry) {
       setAttendanceLogs(function (prev) {
@@ -7293,6 +7294,8 @@ input, select, textarea { font-family: 'Outfit', sans-serif; }
   window.ssSetExpenses = setExpenses;
   window.__ssUserName = loggedInUser && loggedInUser.name || "";
   const ctx = {
+    payProofs,
+    setPayProofs,
     feeStructureRequests,
     setFeeStructureRequests,
     houseNames,
@@ -15574,7 +15577,163 @@ function ManageDevicesModal({
     }, "Logout"));
   })));
 }
+var SS_PAY_ROLES = ["principal", "founder", "accountant", "receptionist", "reception"];
+function ssPayAlert(ctx, f, roles, type, message) {
+  var _ctx$loggedInUser3;
+  return {
+    id: type + "_" + f.id + "_" + Date.now() + "_" + roles[0],
+    type: type,
+    target_roles: roles,
+    forRoles: roles,
+    forParent: roles[0] === "parent",
+    schoolId: f.schoolId,
+    studentId: f.studentId || ((_ctx$loggedInUser3 = ctx.loggedInUser) === null || _ctx$loggedInUser3 === void 0 ? void 0 : _ctx$loggedInUser3.studentId),
+    studentName: f.studentName,
+    message: message,
+    read: false,
+    ts: Date.now(),
+    time: new Date().toLocaleTimeString("en-IN", {
+      hour: "2-digit",
+      minute: "2-digit"
+    })
+  };
+}
+function ssSendProof(ctx, f, url) {
+  var _ctx$loggedInUser4;
+  const stu = String(((_ctx$loggedInUser4 = ctx.loggedInUser) === null || _ctx$loggedInUser4 === void 0 ? void 0 : _ctx$loggedInUser4.studentId) || f.studentId || "");
+  ctx.setPayProofs(p => [...(p || []).filter(x => x.feeId !== f.id), {
+    id: "pp_" + f.id,
+    feeId: f.id,
+    studentId: stu,
+    studentName: f.studentName,
+    schoolId: f.schoolId,
+    url: url,
+    ts: Date.now()
+  }]);
+  ctx.setAlerts(p => [...(p || []), ssPayAlert(ctx, f, SS_PAY_ROLES, "fee_proof", "📸 Fees payment screenshot received: " + f.studentName + " (" + (f.month || "fee") + ") ₹" + (f.amount || 0))]);
+  ctx.toast && ctx.toast("✅ Screenshot school ko bhej diya", "success");
+}
+function PayApprovals({
+  ctx
+}) {
+  const [busy, setBusy] = useState("");
+  if (SS_PAY_ROLES.indexOf(ctx.role) === -1) return null;
+  const list = (ctx.payProofs || []).map(p => ({
+    p: p,
+    f: (ctx.fees || []).find(x => x.id === p.feeId)
+  })).filter(x => x.f && !x.f.paid);
+  if (!list.length) return null;
+  const approve = f => {
+    var _ctx$loggedInUser5, _ctx$loggedInUser6, _ctx$loggedInUser7;
+    const who = (((_ctx$loggedInUser5 = ctx.loggedInUser) === null || _ctx$loggedInUser5 === void 0 ? void 0 : _ctx$loggedInUser5.name) || ((_ctx$loggedInUser6 = ctx.loggedInUser) === null || _ctx$loggedInUser6 === void 0 ? void 0 : _ctx$loggedInUser6.username) || "Staff") + " (" + ctx.role + ")";
+    const sid = String(f.schoolId || ((_ctx$loggedInUser7 = ctx.loggedInUser) === null || _ctx$loggedInUser7 === void 0 ? void 0 : _ctx$loggedInUser7.schoolId) || "").replace("SCH_", "");
+    const fs = window.firebase.firestore();
+    const ref = fs.collection("kv").doc("S_" + sid + "__payLock_" + f.id);
+    setBusy(f.id);
+    // jo pehle lock banaye wahi approve karta hai
+    fs.runTransaction(tx => tx.get(ref).then(d => {
+      if (d.exists) throw new Error("done");
+      tx.set(ref, {
+        k: "payLock_" + f.id,
+        id: "",
+        sid: sid,
+        v: who,
+        t: window.firebase.firestore.FieldValue.serverTimestamp()
+      });
+    })).then(() => {
+      const today = new Date().toISOString().slice(0, 10);
+      ctx.setFees(p => p.map(x => x.id === f.id ? {
+        ...x,
+        paid: true,
+        date: today,
+        paidDate: today,
+        paidAmount: x.amount,
+        paymentMethod: "Online",
+        approvedBy: who
+      } : x));
+      ctx.setExpenses && ctx.setExpenses(p => (p || []).some(e => e.feeId === f.id) ? p : [...(p || []), {
+        id: "inc_" + f.id,
+        schoolId: f.schoolId,
+        type: "income",
+        category: "fees",
+        feeId: f.id,
+        name: "Fees — " + f.studentName + " (" + (f.month || "") + ")",
+        amount: f.amount || 0,
+        date: today,
+        note: "Approved by " + who
+      }]);
+      const msg = "✅ " + f.studentName + " ki " + (f.month || "fee") + " ₹" + (f.amount || 0) + " approve hui. Approve kiya: " + who;
+      ctx.setAlerts(p => [...(p || []), ssPayAlert(ctx, f, SS_PAY_ROLES, "fee_approved", msg), ssPayAlert(ctx, f, ["parent"], "fee_paid", msg)]);
+      ctx.toast && ctx.toast("✅ Approved", "success");
+    }).catch(e => ctx.toast && ctx.toast(e.message === "done" ? "Ye payment pehle hi approve ho chuki hai" : "Approve nahi hua: " + e.message, "error")).then(() => setBusy(""));
+  };
+  return /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginBottom: 14,
+      padding: 12,
+      borderRadius: 14,
+      border: "2px solid #F59E0B",
+      background: "#FFFBEB",
+      color: "#1F2937"
+    }
+  }, /*#__PURE__*/React.createElement("b", null, "📸 Fees payment screenshots (", list.length, ")"), list.map(x => /*#__PURE__*/React.createElement("div", {
+    key: x.p.id,
+    style: {
+      display: "flex",
+      gap: 10,
+      alignItems: "center",
+      marginTop: 10
+    }
+  }, /*#__PURE__*/React.createElement("img", {
+    src: x.p.url,
+    alt: "Payment proof",
+    onClick: () => window.open(x.p.url, "_blank"),
+    style: {
+      width: 56,
+      height: 56,
+      objectFit: "cover",
+      borderRadius: 8
+    }
+  }), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1
+    }
+  }, /*#__PURE__*/React.createElement("b", null, x.f.studentName), /*#__PURE__*/React.createElement("div", null, x.f.month, " • ₹", x.f.amount)), /*#__PURE__*/React.createElement("button", {
+    disabled: !!busy,
+    onClick: () => approve(x.f),
+    style: {
+      border: 0,
+      borderRadius: 10,
+      padding: "10px 14px",
+      background: "#16A34A",
+      color: "#fff",
+      fontWeight: 800
+    }
+  }, busy === x.f.id ? "..." : "Approve"))));
+}
 function MainContent({
+  section,
+  ctx
+}) {
+  const proofs = ctx.payProofs || [];
+  const view = proofs.length ? {
+    ...ctx,
+    fees: (ctx.fees || []).map(f => {
+      const p = proofs.find(x => x.feeId === f.id);
+      return p && !f.paid ? {
+        ...f,
+        paymentScreenshot: p.url
+      } : f;
+    })
+  } : ctx;
+  return /*#__PURE__*/React.createElement(React.Fragment, null, (section === "dashboard" || section === "fees") && /*#__PURE__*/React.createElement(PayApprovals, {
+    ctx: ctx
+  }), /*#__PURE__*/React.createElement(MainContentBase, {
+    section: section,
+    ctx: view
+  }));
+}
+function MainContentBase({
   section,
   ctx
 }) {
@@ -20141,15 +20300,15 @@ function StudentsSection({
   const isCoordinator = role === "coordinator";
   const coordinatorClasses = isCoordinator ? (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.assignedClasses) || [] : null;
   const mySchoolId = (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.id) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId) || null;
-  const myClass = role === "teacher" ? ((_ctx$loggedInUser3, _ctx$loggedInUser4, _ctx$loggedInUser5) => {
+  const myClass = role === "teacher" ? ((_ctx$loggedInUser8, _ctx$loggedInUser9, _ctx$loggedInUser0) => {
     if (ctx.loggedInUser && ctx.loggedInUser.activeClass) return ctx.loggedInUser.activeClass;
-    const linkedId = (_ctx$loggedInUser3 = ctx.loggedInUser) === null || _ctx$loggedInUser3 === void 0 ? void 0 : _ctx$loggedInUser3.linkedId;
-    const userId = (_ctx$loggedInUser4 = ctx.loggedInUser) === null || _ctx$loggedInUser4 === void 0 ? void 0 : _ctx$loggedInUser4.id;
+    const linkedId = (_ctx$loggedInUser8 = ctx.loggedInUser) === null || _ctx$loggedInUser8 === void 0 ? void 0 : _ctx$loggedInUser8.linkedId;
+    const userId = (_ctx$loggedInUser9 = ctx.loggedInUser) === null || _ctx$loggedInUser9 === void 0 ? void 0 : _ctx$loggedInUser9.id;
     const liveTeacher = linkedId ? (teachers || []).find(t => t.id === linkedId) : (teachers || []).find(t => t.id === userId);
     if (liveTeacher !== null && liveTeacher !== void 0 && liveTeacher.assignedClass) return liveTeacher.assignedClass;
     const accMatch = (userAccounts || []).find(a => a.id === userId || a.linkedId === userId);
     if (accMatch !== null && accMatch !== void 0 && accMatch.assignedClass) return accMatch.assignedClass;
-    return ((_ctx$loggedInUser5 = ctx.loggedInUser) === null || _ctx$loggedInUser5 === void 0 ? void 0 : _ctx$loggedInUser5.assignedClass) || null;
+    return ((_ctx$loggedInUser0 = ctx.loggedInUser) === null || _ctx$loggedInUser0 === void 0 ? void 0 : _ctx$loggedInUser0.assignedClass) || null;
   })() : null;
   const schoolStudents = students.filter(s => !s.schoolId || String(s.schoolId) === String(mySchoolId));
   const baseStudents = role === "teacher" && myClass ? schoolStudents.filter(s => s.class === myClass) : schoolStudents;
@@ -32631,14 +32790,7 @@ ${isCollegeMode ? `<tr>
         }
         setScreenshotUploadingId(f.id);
         window.uploadToCloudinary(file).then(function (url) {
-          setFees(function (p) {
-            return p.map(function (x) {
-              return x.id === f.id ? {
-                ...x,
-                paymentScreenshot: url
-              } : x;
-            });
-          });
+          ssSendProof(ctx, f, url);
           setScreenshotUploadingId(null);
         }).catch(function (err) {
           setScreenshotUploadingId(null);
@@ -85440,12 +85592,12 @@ function PrincipalHealthView({
   const [rejectReason, setRejectReason] = useState("");
   const [expandedClass, setExpandedClass] = useState(null);
   const handleApprove = cls => {
-    var _submissions$cls, _ctx$loggedInUser6, _hRef9;
+    var _submissions$cls, _ctx$loggedInUser1, _hRef9;
     const updated = {
       ...((submissions === null || submissions === void 0 || (_submissions$cls = submissions[cls]) === null || _submissions$cls === void 0 ? void 0 : _submissions$cls[cycleId]) || {}),
       status: "approved",
       approvedAt: Date.now(),
-      approvedBy: ((_ctx$loggedInUser6 = ctx.loggedInUser) === null || _ctx$loggedInUser6 === void 0 ? void 0 : _ctx$loggedInUser6.name) || "Principal"
+      approvedBy: ((_ctx$loggedInUser1 = ctx.loggedInUser) === null || _ctx$loggedInUser1 === void 0 ? void 0 : _ctx$loggedInUser1.name) || "Principal"
     };
     (_hRef9 = hRef(`healthSubmissions/${cls}/${cycleId}`)) === null || _hRef9 === void 0 || _hRef9.set(updated);
     const classStudents = students.filter(s => s.class === cls && (!s.schoolId || sameId(s.schoolId, mySchoolId)));
@@ -131682,7 +131834,7 @@ window.ssBuddyToggle=function(){off=!off;localStorage.setItem('ss_buddy_off',off
 enter();
 })();
 </script>
-<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V9';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
+<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V10';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
 <style>*{-webkit-tap-highlight-color:transparent}button,[role=button],a,img{touch-action:manipulation}</style>
 <script>
 /* badi JPEG photos upload se pehle chhoti */
