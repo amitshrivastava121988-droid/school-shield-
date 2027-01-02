@@ -5602,7 +5602,7 @@ async function saveFcmToken(parentPhone, schoolId) {
 }
 function useFcmSetup(role, loggedInUser) {
   useEffect(() => {
-    if (role !== "parent" && !window.NO_LOGIN_PARENT_MODE) return;
+    if (role !== "parent" && !window.NO_LOGIN_PARENT_MODE && SS_PAY_ROLES.indexOf(role) === -1) return;
     const phone = (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.phone) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.username) || "guest";
     const schoolId = (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId) || window.PARENT_SCHOOL_ID || "1";
     const timer = setTimeout(() => saveFcmToken(phone, schoolId), 2000);
@@ -15607,8 +15607,24 @@ function ssPayAlert(ctx, f, roles, type, message) {
     })
   };
 }
+function ssPush(f, extra) {
+  if (!window.db) return;
+  window.db.ref("schoolshield/fcmTriggers").push({
+    id: "fee_" + f.id + "_" + Date.now(),
+    schoolId: f.schoolId,
+    triggeredAt: Date.now(),
+    processed: false,
+    ...extra
+  }).catch(() => {});
+}
 function ssSendProof(ctx, f, url) {
   var _ctx$loggedInUser4;
+  ssPush(f, {
+    type: "fee_proof",
+    forStaff: SS_PAY_ROLES,
+    title: "📸 SchoolShield Fees",
+    body: "Fees payment screenshot received"
+  });
   const stu = String(((_ctx$loggedInUser4 = ctx.loggedInUser) === null || _ctx$loggedInUser4 === void 0 ? void 0 : _ctx$loggedInUser4.studentId) || f.studentId || "");
   ctx.setPayProofs(p => [...(p || []).filter(x => x.feeId !== f.id), {
     id: "pp_" + f.id,
@@ -15674,6 +15690,19 @@ function PayApprovals({
       }]);
       const msg = "✅ " + f.studentName + " ki " + (f.month || "fee") + " ₹" + (f.amount || 0) + " approve hui. Approve kiya: " + who;
       ctx.setAlerts(p => [...(p || []), ssPayAlert(ctx, f, SS_PAY_ROLES, "fee_approved", msg), ssPayAlert(ctx, f, ["parent"], "fee_paid", msg)]);
+      ssPush(f, {
+        type: "fee_approved",
+        forStaff: SS_PAY_ROLES,
+        title: "✅ Fees approved",
+        body: "Approve kiya: " + who
+      });
+      ssPush(f, {
+        type: "fee_paid",
+        studentId: f.studentId || p.studentId,
+        forParent: true,
+        title: "✅ Fees approved",
+        body: "Aapki fees payment approve ho gayi hai"
+      });
       ctx.toast && ctx.toast("✅ Approved", "success");
     }).catch(e => ctx.toast && ctx.toast(e.message === "done" ? "Ye payment pehle hi approve ho chuki hai" : "Approve nahi hua: " + e.message, "error")).then(() => setBusy(""));
   };
@@ -131849,7 +131878,7 @@ window.ssBuddyToggle=function(){off=!off;localStorage.setItem('ss_buddy_off',off
 enter();
 })();
 </script>
-<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V12';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
+<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V13';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
 <style>*{-webkit-tap-highlight-color:transparent}button,[role=button],a,img{touch-action:manipulation}</style>
 <script>
 /* badi JPEG photos upload se pehle chhoti */
