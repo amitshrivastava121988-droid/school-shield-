@@ -18312,6 +18312,7 @@ function Dashboard({
   const [attModal, setAttModal] = useState(null);
   const [showMarkModal, setShowMarkModal] = useState(false);
   const [globalSearch, setGlobalSearch] = useState("");
+  const dsq_globalSearch = React.useDeferredValue(globalSearch);
   const mySchoolId = (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.id) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId) || null;
   const students = allStudents.filter(s => !s.schoolId || sameId(s.schoolId, mySchoolId));
   const teachers = allTeachers.filter(t => !t.schoolId || sameId(t.schoolId, mySchoolId));
@@ -18917,8 +18918,8 @@ function Dashboard({
       fontSize: 18,
       cursor: "pointer"
     }
-  }, "x")), globalSearch.trim().length > 1 && (() => {
-    const q = globalSearch.trim().toLowerCase();
+  }, "x")), dsq_globalSearch.trim().length > 1 && (() => {
+    const q = dsq_globalSearch.trim().toLowerCase();
     const results = [...students.filter(s => s.schoolId && sameId(s.schoolId, mySchoolId)).map(s => ({
       ...s,
       _type: "Student",
@@ -20072,6 +20073,7 @@ function StudentsSection({
   } = ctx;
   const CLASSES = classNames || DEFAULT_CLASSES;
   const [search, setSearch] = useState("");
+  const dsq_search = React.useDeferredValue(search);
   const [selectedClass, setSelectedClass] = useState(null); // null = show class tiles
   const [showDetailScan, setShowDetailScan] = useState(false);
   const [scannedStudentInfo, setScannedStudentInfo] = useState(null);
@@ -20096,7 +20098,7 @@ function StudentsSection({
   })() : null;
   const schoolStudents = students.filter(s => !s.schoolId || String(s.schoolId) === String(mySchoolId));
   const baseStudents = role === "teacher" && myClass ? schoolStudents.filter(s => s.class === myClass) : schoolStudents;
-  const filtered = baseStudents.filter(s => (s.name || "").toLowerCase().includes(search.toLowerCase()) || (s.class || "").toLowerCase().includes(search.toLowerCase()));
+  const filtered = baseStudents.filter(s => (s.name || "").toLowerCase().includes(dsq_search.toLowerCase()) || (s.class || "").toLowerCase().includes(dsq_search.toLowerCase()));
   React.useEffect(function () {
     window.__shieldOpenStudent = function (s) {
       if (!s) return;
@@ -23375,6 +23377,7 @@ function TeachersSection({
   const schoolTeachers = teachers.filter(t => !t.schoolId || String(t.schoolId) === String(mySchoolIdT));
   const mySchoolId = (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.id) || ((_loggedInUser2 = loggedInUser) === null || _loggedInUser2 === void 0 ? void 0 : _loggedInUser2.schoolId) || null;
   const [tSearch, setTSearch] = React.useState("");
+  const dsq_tSearch = React.useDeferredValue(tSearch);
   React.useEffect(function () {
     window.__shieldOpenTeacher = function (t) {
       if (!t) return;
@@ -23708,12 +23711,12 @@ function TeachersSection({
       color: T.textMuted,
       marginBottom: 8
     }
-  }, schoolTeachers.filter(t => (t.name || "").toLowerCase().includes(tSearch.toLowerCase()) || (t.phone || "").includes(tSearch) || (t.employeeId || "").toLowerCase().includes(tSearch.toLowerCase())).length, " of ", schoolTeachers.length, " teachers"), /*#__PURE__*/React.createElement("div", {
+  }, schoolTeachers.filter(t => (t.name || "").toLowerCase().includes(dsq_tSearch.toLowerCase()) || (t.phone || "").includes(tSearch) || (t.employeeId || "").toLowerCase().includes(dsq_tSearch.toLowerCase())).length, " of ", schoolTeachers.length, " teachers"), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "grid",
       gap: 12
     }
-  }, schoolTeachers.filter(t => !tSearch.trim() || (t.name || "").toLowerCase().includes(tSearch.toLowerCase()) || (t.phone || "").includes(tSearch) || (t.employeeId || "").toLowerCase().includes(tSearch.toLowerCase()) || (t.assignedClass || "").toLowerCase().includes(tSearch.toLowerCase()) || (t.designation || "").toLowerCase().includes(tSearch.toLowerCase())).map(t => {
+  }, schoolTeachers.filter(t => !dsq_tSearch.trim() || (t.name || "").toLowerCase().includes(dsq_tSearch.toLowerCase()) || (t.phone || "").includes(tSearch) || (t.employeeId || "").toLowerCase().includes(dsq_tSearch.toLowerCase()) || (t.assignedClass || "").toLowerCase().includes(dsq_tSearch.toLowerCase()) || (t.designation || "").toLowerCase().includes(dsq_tSearch.toLowerCase())).map(t => {
     var _t$salary;
     return /*#__PURE__*/React.createElement(Card, {
       key: t.id,
@@ -29241,8 +29244,9 @@ function DiscountReportModal({
     return s + (Number(f.discount) || 0);
   }, 0);
   const [search, setSearch] = React.useState("");
-  const filtered = search.trim() ? sorted.filter(function (f) {
-    return (f.studentName || "").toLowerCase().includes(search.toLowerCase());
+  const dsq_search = React.useDeferredValue(search);
+  const filtered = dsq_search.trim() ? sorted.filter(function (f) {
+    return (f.studentName || "").toLowerCase().includes(dsq_search.toLowerCase());
   }) : sorted;
   return /*#__PURE__*/React.createElement(ModalBox, {
     title: "Discount Report",
@@ -32777,9 +32781,11 @@ function FeesSection({
     return all;
   }();
   const [search, setSearch] = useState("");
+  const dsq_search = React.useDeferredValue(search);
   const [filterStatus, setFilterStatus] = useState("all");
   const [viewMode, setViewMode] = useState("list"); // "list" | "student"
   const [stuSearchQuery, setStuSearchQuery] = useState("");
+  const dsq_stuSearchQuery = React.useDeferredValue(stuSearchQuery);
   const [stuSearchOpen, setStuSearchOpen] = useState(false);
   const [reminderLog, setReminderLog] = useState({});
   const [feeRptFrom, setFeeRptFrom] = useState("");
@@ -33108,7 +33114,7 @@ function FeesSection({
   }));
   const filtered = visibleFees.filter(f => {
     var _f$studentName, _f$month;
-    const matchSearch = ((_f$studentName = f.studentName) === null || _f$studentName === void 0 ? void 0 : _f$studentName.toLowerCase().includes(search.toLowerCase())) || ((_f$month = f.month) === null || _f$month === void 0 ? void 0 : _f$month.toLowerCase().includes(search.toLowerCase()));
+    const matchSearch = ((_f$studentName = f.studentName) === null || _f$studentName === void 0 ? void 0 : _f$studentName.toLowerCase().includes(dsq_search.toLowerCase())) || ((_f$month = f.month) === null || _f$month === void 0 ? void 0 : _f$month.toLowerCase().includes(dsq_search.toLowerCase()));
     const matchStatus = filterStatus === "all" || filterStatus === "paid" && f.paid || filterStatus === "due" && !f.paid;
     return matchSearch && matchStatus;
   });
@@ -34631,7 +34637,7 @@ function FeesSection({
       marginTop: 4
     }
   }, schoolStudentsForFee.filter(function (s) {
-    return (s.name || "").toLowerCase().includes(stuSearchQuery.toLowerCase());
+    return (s.name || "").toLowerCase().includes(dsq_stuSearchQuery.toLowerCase());
   }).slice(0, 10).map(function (s) {
     var stuFees = visibleFees.filter(function (f) {
       return f.studentName === s.name;
@@ -34720,7 +34726,7 @@ function FeesSection({
       }
     }, "Paid: ₹" + paid.toLocaleString("en-IN"))));
   }), schoolStudentsForFee.filter(function (s) {
-    return (s.name || "").toLowerCase().includes(stuSearchQuery.toLowerCase());
+    return (s.name || "").toLowerCase().includes(dsq_stuSearchQuery.toLowerCase());
   }).length === 0 && /*#__PURE__*/React.createElement("p", {
     style: {
       padding: "12px 14px",
@@ -42388,9 +42394,10 @@ function AddStaffToRouteModal({
   var [pTime, setPTime] = React.useState("");
   var [dTime, setDTime] = React.useState("");
   var [query, setQuery] = React.useState("");
+  const dsq_query = React.useDeferredValue(query);
   var [dropOpen, setDropOpen] = React.useState(false);
-  var filtered = query.trim() === "" ? available : available.filter(function (s) {
-    return (s.name || "").toLowerCase().includes(query.toLowerCase()) || (s._label || "").toLowerCase().includes(query.toLowerCase());
+  var filtered = dsq_query.trim() === "" ? available : available.filter(function (s) {
+    return (s.name || "").toLowerCase().includes(dsq_query.toLowerCase()) || (s._label || "").toLowerCase().includes(dsq_query.toLowerCase());
   });
   var selObj = available.find(function (s) {
     return String(s.id) === sel;
@@ -43283,10 +43290,11 @@ function AddChildToRouteModal({
     });
   };
   const [stuQuery, setStuQuery] = React.useState("");
+  const dsq_stuQuery = React.useDeferredValue(stuQuery);
   const [stuOpen, setStuOpen] = React.useState(false);
   const stuRef = React.useRef(null);
   const selectedStu = selStudent || available.find(s => String(s.id) === String(sel));
-  const filteredStu = stuQuery.trim() === "" ? available : available.filter(s => (s.name || "").toLowerCase().includes(stuQuery.toLowerCase()) || (s.class || "").toLowerCase().includes(stuQuery.toLowerCase()));
+  const filteredStu = dsq_stuQuery.trim() === "" ? available : available.filter(s => (s.name || "").toLowerCase().includes(dsq_stuQuery.toLowerCase()) || (s.class || "").toLowerCase().includes(dsq_stuQuery.toLowerCase()));
   React.useEffect(() => {
     if (!stuOpen) return;
     const h = e => {
@@ -52875,6 +52883,7 @@ function ExperienceCertificateSection({
   const [tab, setTab] = React.useState("create");
   const [editingId, setEditingId] = React.useState(null);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const dsq_searchQuery = React.useDeferredValue(searchQuery);
   const setF = function (k, v) {
     setForm(function (p) {
       return {
@@ -52896,7 +52905,7 @@ function ExperienceCertificateSection({
     return !c.schoolId || sameId(c.schoolId, mySchoolId);
   });
   const filtered = searchQuery ? myList.filter(function (c) {
-    return (c.empName || "").toLowerCase().includes(searchQuery.toLowerCase());
+    return (c.empName || "").toLowerCase().includes(dsq_searchQuery.toLowerCase());
   }) : myList;
   const save = function () {
     if (!form.empName.trim()) {
@@ -56741,9 +56750,10 @@ function ClassmatesSection({
   const classmates = schoolStudents.filter(s => s.class === myClass && s.id !== (child === null || child === void 0 ? void 0 : child.id)).sort((a, b) => (a.rollNo || 999) - (b.rollNo || 999));
   const classTeacher = (teachers || []).find(t => ssHasClass(t, myClass));
   const [search, setSearch] = React.useState("");
+  const dsq_search = React.useDeferredValue(search);
   const filtered = classmates.filter(s => {
     var _s$name3;
-    return !search || ((_s$name3 = s.name) === null || _s$name3 === void 0 ? void 0 : _s$name3.toLowerCase().includes(search.toLowerCase()));
+    return !search || ((_s$name3 = s.name) === null || _s$name3 === void 0 ? void 0 : _s$name3.toLowerCase().includes(dsq_search.toLowerCase()));
   });
   return /*#__PURE__*/React.createElement("div", {
     className: "fadeUp"
@@ -57121,9 +57131,10 @@ function ParentLibrarySection({
     return !b.schoolId || String(b.schoolId) === String(mySchoolId);
   });
   const [search, setSearch] = React.useState("");
+  const dsq_search = React.useDeferredValue(search);
   const [tab, setTab] = React.useState("books");
   const filtered = books.filter(function (b) {
-    var q = search.toLowerCase();
+    var q = dsq_search.toLowerCase();
     return !q || (b.title || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q) || (b.genre || "").toLowerCase().includes(q);
   });
   return /*#__PURE__*/React.createElement("div", {
@@ -60831,6 +60842,7 @@ function ChatSection({
   const classStudents = isTeacher ? (students || []).filter(s => s.class === teacherClass && (!s.schoolId || sameId(s.schoolId, loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId))) : [];
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [searchQ, setSearchQ] = useState("");
+  const dsq_searchQ = React.useDeferredValue(searchQ);
   const activeSid = isParent ? myStudentId : (selectedStudent === null || selectedStudent === void 0 ? void 0 : selectedStudent.id) || null;
   const mySchoolIdForChat = (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId) || null;
   const filtered = activeSid ? (chats || []).filter(c => c.studentId === activeSid && (!c.schoolId || String(c.schoolId) === String(mySchoolIdForChat))) : [];
@@ -60870,7 +60882,7 @@ function ChatSection({
   }, [activeSid, filtered.length]);
   if (isTeacher) {
     if (!selectedStudent) {
-      const filteredStudents = classStudents.filter(s => !searchQ.trim() || s.name.toLowerCase().includes(searchQ.toLowerCase()));
+      const filteredStudents = classStudents.filter(s => !dsq_searchQ.trim() || s.name.toLowerCase().includes(dsq_searchQ.toLowerCase()));
       return /*#__PURE__*/React.createElement("div", {
         className: "fadeUp"
       }, /*#__PURE__*/React.createElement(SectionHeader, {
@@ -64190,6 +64202,7 @@ function ParentStopRequestBox({
   const mySchoolId = (currentSchool === null || currentSchool === void 0 ? void 0 : currentSchool.id) || (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId);
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
+  const dsq_query = React.useDeferredValue(query);
   const [selectedMatch, setSelectedMatch] = React.useState(null); // {stop, bus}
   const [reqNote, setReqNote] = React.useState("");
   const schoolBuses = (buses || []).filter(b => sameId(b.schoolId, mySchoolId));
@@ -64207,10 +64220,10 @@ function ParentStopRequestBox({
     return entries;
   }, [schoolBuses]);
   const suggestions = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = dsq_query.trim().toLowerCase();
     if (q.length < 2) return [];
     return allStopEntries.filter(e => e.stopNameStr.includes(q)).slice(0, 8);
-  }, [query, allStopEntries]);
+  }, [dsq_query, allStopEntries]);
   const myRequests = (stopRequests || []).filter(r => sameId(r.schoolId, mySchoolId) && (r.studentId === (myChild === null || myChild === void 0 ? void 0 : myChild.id) || r.parentId === (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.id))).sort((a, b) => (b.ts || 0) - (a.ts || 0));
   const submitRequest = () => {
     if (!selectedMatch) {
@@ -74056,6 +74069,7 @@ function UnifiedCalendarSection({
   const [selectedPerson, setSelectedPerson] = useState(null);
   const [filterType, setFilterType] = useState("students");
   const [attSearch, setAttSearch] = useState("");
+  const dsq_attSearch = React.useDeferredValue(attSearch);
   const saveStatus = (pType, pId, dateKey, status, inTime, outTime) => {
     var _STATUS_MAP$status;
     const key = `${pType}_${pId}`;
@@ -74086,7 +74100,7 @@ function UnifiedCalendarSection({
     return a;
   }, {}));
   const peopleList = filterType === "students" ? myStudents : myTeachers;
-  const filteredPeople = attSearch.trim() ? peopleList.filter(p => p.name.toLowerCase().includes(attSearch.toLowerCase())) : peopleList;
+  const filteredPeople = dsq_attSearch.trim() ? peopleList.filter(p => p.name.toLowerCase().includes(dsq_attSearch.toLowerCase())) : peopleList;
   const teacherPerson = isTeacher ? {
     type: "teacher",
     id: loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.id,
@@ -76512,6 +76526,7 @@ function EmployeesSection({
   } = ctx;
   const mySchoolId = (loggedInUser === null || loggedInUser === void 0 ? void 0 : loggedInUser.schoolId) || null;
   const [search, setSearch] = React.useState("");
+  const dsq_search = React.useDeferredValue(search);
   const [filterRole, setFilterRole] = React.useState("all");
   const [showForm, setShowForm] = React.useState(false);
   const [editEmp, setEditEmp] = React.useState(null);
@@ -76539,7 +76554,7 @@ function EmployeesSection({
   const filtered = employees.filter(e => {
     const okSchool = !e.schoolId || String(e.schoolId) === mySchIdForFilter;
     const okRole = filterRole === "all" || e.empRole === filterRole;
-    const okSearch = !search || [e.name, e.empRole, e.phone, e.address].some(v => v && v.toLowerCase().includes(search.toLowerCase()));
+    const okSearch = !search || [e.name, e.empRole, e.phone, e.address].some(v => v && v.toLowerCase().includes(dsq_search.toLowerCase()));
     return okSchool && okRole && okSearch;
   });
   const schoolEmployees = employees.filter(e => !e.schoolId || String(e.schoolId) === mySchIdForFilter);
@@ -81686,6 +81701,7 @@ function AccountsSection({
   const CLASSES = classNames || DEFAULT_CLASSES;
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const dsq_search = React.useDeferredValue(search);
   const [showForm, setShowForm] = useState(false);
   const [showDemoForm, setShowDemoForm] = useState(false);
   const [demoAcc, setDemoAcc] = useState({
@@ -81913,7 +81929,7 @@ function AccountsSection({
   const schoolAccounts = role === "superadmin" || !mySchoolId ? userAccounts : userAccounts.filter(a => sameId(a.schoolId, mySchoolId) && a.role !== "superadmin");
   const filtered = schoolAccounts.filter(a => {
     const okRole = filter === "all" || a.role === filter;
-    const okSearch = !search || [a.name, a.username, a.phone, a.studentName || "", a.assignedClass || "", a.assignedRoute || ""].some(v => v && v.toLowerCase().includes(search.toLowerCase()));
+    const okSearch = !search || [a.name, a.username, a.phone, a.studentName || "", a.assignedClass || "", a.assignedRoute || ""].some(v => v && v.toLowerCase().includes(dsq_search.toLowerCase()));
     return okRole && okSearch;
   });
   const resetPassword = id => {
@@ -89962,7 +89978,9 @@ function LibrarySection({
     dueDate: ""
   });
   const [search, setSearch] = useState("");
+  const dsq_search = React.useDeferredValue(search);
   const [studentSearch, setStudentSearch] = useState("");
+  const dsq_studentSearch = React.useDeferredValue(studentSearch);
   const GENRES = ["Fiction", "Non-Fiction", "Textbook", "Biography", "Science", "History", "Poetry", "Religious", "Comics", "Reference", "Other"];
   const CLASSES = classNames || DEFAULT_CLASSES;
   const getAvailable = bookId => {
@@ -90185,11 +90203,11 @@ function LibrarySection({
   const overdueIssues = activeIssues.filter(i => i.dueDate && i.dueDate < today);
   const filteredBooks = books.filter(b => {
     var _b$title, _b$author, _b$genre;
-    return ((_b$title = b.title) === null || _b$title === void 0 ? void 0 : _b$title.toLowerCase().includes(search.toLowerCase())) || ((_b$author = b.author) === null || _b$author === void 0 ? void 0 : _b$author.toLowerCase().includes(search.toLowerCase())) || ((_b$genre = b.genre) === null || _b$genre === void 0 ? void 0 : _b$genre.toLowerCase().includes(search.toLowerCase()));
+    return ((_b$title = b.title) === null || _b$title === void 0 ? void 0 : _b$title.toLowerCase().includes(dsq_search.toLowerCase())) || ((_b$author = b.author) === null || _b$author === void 0 ? void 0 : _b$author.toLowerCase().includes(dsq_search.toLowerCase())) || ((_b$genre = b.genre) === null || _b$genre === void 0 ? void 0 : _b$genre.toLowerCase().includes(dsq_search.toLowerCase()));
   });
   const filteredActive = activeIssues.filter(i => {
     var _i$studentName, _i$bookTitle;
-    return ((_i$studentName = i.studentName) === null || _i$studentName === void 0 ? void 0 : _i$studentName.toLowerCase().includes(studentSearch.toLowerCase())) || ((_i$bookTitle = i.bookTitle) === null || _i$bookTitle === void 0 ? void 0 : _i$bookTitle.toLowerCase().includes(studentSearch.toLowerCase()));
+    return ((_i$studentName = i.studentName) === null || _i$studentName === void 0 ? void 0 : _i$studentName.toLowerCase().includes(dsq_studentSearch.toLowerCase())) || ((_i$bookTitle = i.bookTitle) === null || _i$bookTitle === void 0 ? void 0 : _i$bookTitle.toLowerCase().includes(dsq_studentSearch.toLowerCase()));
   });
   const TABS = [{
     key: "books",
@@ -93276,6 +93294,7 @@ function DisciplineReportSection({
   const [filterType, setFilterType] = useState("all");
   const [filterMonth, setFilterMonth] = useState(curMonth);
   const [studentSearch, setStudentSearch] = useState("");
+  const dsq_studentSearch = React.useDeferredValue(studentSearch);
   const [studentSuggestions, setStudentSuggestions] = useState([]);
   const [selectedFromList, setSelectedFromList] = useState(false);
   const myLogs = disciplineLog.filter(d => !d.schoolId || sameId(d.schoolId, mySchoolId));
@@ -93339,7 +93358,7 @@ function DisciplineReportSection({
     }
     studentSummary[d.studentName].counts[d.type] = (studentSummary[d.studentName].counts[d.type] || 0) + 1;
   });
-  const studentLogs = myLogs.filter(d => d.studentName.toLowerCase().includes(studentSearch.toLowerCase()) && studentSearch.trim().length > 0);
+  const studentLogs = myLogs.filter(d => d.studentName.toLowerCase().includes(dsq_studentSearch.toLowerCase()) && dsq_studentSearch.trim().length > 0);
   const typeInfo = key => DISCIPLINE_TYPES.find(t => t.key === key) || {
     label: key,
     icon: "📋",
@@ -93979,7 +93998,7 @@ function DisciplineReportSection({
     style: {
       width: "100%",
       background: T.card,
-      border: `1.5px solid ${studentSearch.trim().length > 0 ? T.accent : T.border}`,
+      border: `1.5px solid ${dsq_studentSearch.trim().length > 0 ? T.accent : T.border}`,
       borderRadius: 10,
       padding: "9px 40px 9px 14px",
       fontSize: 13,
@@ -93996,8 +94015,8 @@ function DisciplineReportSection({
       fontSize: 16,
       pointerEvents: "none"
     }
-  }, "🔍"), studentSearch.trim().length > 0 && (() => {
-    const q = studentSearch.trim().toLowerCase();
+  }, "🔍"), dsq_studentSearch.trim().length > 0 && (() => {
+    const q = dsq_studentSearch.trim().toLowerCase();
     const suggested = schoolStudents.filter(s => (s.name || "").toLowerCase().includes(q) || s.rollNo && String(s.rollNo).includes(q)).slice(0, 5);
     if (suggested.length === 0) return null;
     return /*#__PURE__*/React.createElement("div", {
@@ -94086,7 +94105,7 @@ function DisciplineReportSection({
         }
       }, cnt, " entries") : null;
     })())));
-  })()), studentSearch.trim().length > 0 && /*#__PURE__*/React.createElement("div", null, studentLogs.length > 0 && /*#__PURE__*/React.createElement("div", {
+  })()), dsq_studentSearch.trim().length > 0 && /*#__PURE__*/React.createElement("div", null, studentLogs.length > 0 && /*#__PURE__*/React.createElement("div", {
     style: {
       background: T.card,
       border: `1px solid ${T.border}`,
@@ -94206,7 +94225,7 @@ function DisciplineReportSection({
       textAlign: "center",
       padding: 20
     }
-  }, "No records found for this name"))), studentSearch.trim().length === 0 && /*#__PURE__*/React.createElement("p", {
+  }, "No records found for this name"))), dsq_studentSearch.trim().length === 0 && /*#__PURE__*/React.createElement("p", {
     style: {
       color: T.textMuted,
       textAlign: "center",
@@ -94543,6 +94562,7 @@ function AttendanceCalendarSection({
   const [editModal, setEditModal] = useState(null); // { dateKey, type, id, name, currentStatus }
   const [filterType, setFilterType] = useState("students"); // students | teachers (for principal)
   const [search, setSearch] = useState("");
+  const dsq_search = React.useDeferredValue(search);
   const targetPerson = (() => {
     if (isTeacher) {
       return {
@@ -94643,7 +94663,7 @@ function AttendanceCalendarSection({
     return a;
   }, {}));
   const peopleList = filterType === "students" ? myStudents : myTeachers;
-  const filteredPeople = search.trim() ? peopleList.filter(p => p.name.toLowerCase().includes(search.toLowerCase())) : peopleList;
+  const filteredPeople = dsq_search.trim() ? peopleList.filter(p => p.name.toLowerCase().includes(dsq_search.toLowerCase())) : peopleList;
   const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const EditDayModal = () => {
@@ -114813,6 +114833,7 @@ function AdmissionEnquirySection({
   var [form, setForm] = React.useState(BLANK);
   var [filterStatus, setFilterStatus] = React.useState("All");
   var [search, setSearch] = React.useState("");
+  const dsq_search = React.useDeferredValue(search);
   React.useEffect(function () {
     if (!window.firebaseReady) return;
     var ref = window.db.ref("schoolshield/school_" + mySchoolId + "/admissionEnquiries");
@@ -114970,7 +114991,7 @@ function AdmissionEnquirySection({
   };
   var filtered = enquiries.filter(function (e) {
     var matchStatus = filterStatus === "All" || e.status === filterStatus;
-    var matchSearch = !search || (e.name || "").toLowerCase().indexOf(search.toLowerCase()) > -1 || (e.parentName || "").toLowerCase().indexOf(search.toLowerCase()) > -1 || (e.phone || "").indexOf(search) > -1;
+    var matchSearch = !search || (e.name || "").toLowerCase().indexOf(dsq_search.toLowerCase()) > -1 || (e.parentName || "").toLowerCase().indexOf(dsq_search.toLowerCase()) > -1 || (e.phone || "").indexOf(search) > -1;
     return matchStatus && matchSearch;
   });
   var statCounts = {};
@@ -121374,6 +121395,7 @@ function TripDetailView({
     ...trip
   });
   const [editStudentSearch, setEditStudentSearch] = React.useState("");
+  const dsq_editStudentSearch = React.useDeferredValue(editStudentSearch);
   const EF = (k, v) => setEditForm(p => ({
     ...p,
     [k]: v
@@ -122792,7 +122814,7 @@ function TripDetailView({
     const byEditClass = {};
     uniqueEditStudents.filter(s => {
       var _s$name6;
-      return !editStudentSearch || ((_s$name6 = s.name) === null || _s$name6 === void 0 ? void 0 : _s$name6.toLowerCase().includes(editStudentSearch.toLowerCase())) || (s.class || "").toLowerCase().includes(editStudentSearch.toLowerCase());
+      return !editStudentSearch || ((_s$name6 = s.name) === null || _s$name6 === void 0 ? void 0 : _s$name6.toLowerCase().includes(dsq_editStudentSearch.toLowerCase())) || (s.class || "").toLowerCase().includes(dsq_editStudentSearch.toLowerCase());
     }).forEach(s => {
       const cls = s.class || "Unknown";
       if (!byEditClass[cls]) byEditClass[cls] = [];
@@ -126707,6 +126729,7 @@ function InventorySection({
   const [verifyQtys, setVerifyQtys] = React.useState({});
   const [loaded, setLoaded] = React.useState(false);
   const [itemSearchQuery, setItemSearchQuery] = React.useState("");
+  const dsq_itemSearchQuery = React.useDeferredValue(itemSearchQuery);
   const [selectedItemFilter, setSelectedItemFilter] = React.useState(null);
   const [scanHistory, setScanHistory] = React.useState([]);
   const [scannedItem, setScannedItem] = React.useState(null);
@@ -127882,7 +127905,7 @@ function InventorySection({
       }
     }, cat);
   }))), (items || []).filter(function (item) {
-    var q = itemSearchQuery.toLowerCase();
+    var q = dsq_itemSearchQuery.toLowerCase();
     return !q || (item.name || "").toLowerCase().includes(q) || (item.category || "").toLowerCase().includes(q);
   }).map(function (item) {
     var itemTrans = (transactions || []).filter(function (t) {
@@ -128007,7 +128030,7 @@ function InventorySection({
       }, t.type === "damaged" ? "broken/lost" : t.type)));
     })));
   }), (items || []).filter(function (item) {
-    var q = itemSearchQuery.toLowerCase();
+    var q = dsq_itemSearchQuery.toLowerCase();
     return !q || (item.name || "").toLowerCase().includes(q) || (item.category || "").toLowerCase().includes(q);
   }).length === 0 && /*#__PURE__*/React.createElement("p", {
     style: {
@@ -131604,8 +131627,24 @@ window.ssBuddyToggle=function(){off=!off;localStorage.setItem('ss_buddy_off',off
 enter();
 })();
 </script>
-<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V6';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
+<script>setTimeout(function(){var d=document.createElement('div');d.textContent='Version V7';d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:99px;z-index:99999;pointer-events:none';document.body.appendChild(d);setTimeout(function(){d.remove()},4000)},800)</script>
 <style>*{-webkit-tap-highlight-color:transparent}button,[role=button],a,img{touch-action:manipulation}</style>
+<script>
+/* badi JPEG photos upload se pehle chhoti */
+window.addEventListener('change',function(e){
+var i=e.target; if(!i||i.type!=='file'||i.__ssDone){if(i)i.__ssDone=false;return}
+var fs=[].slice.call(i.files||[]); if(!window.createImageBitmap||!window.DataTransfer||!fs.some(function(f){return f.type==='image/jpeg'&&f.size>400000}))return;
+e.stopImmediatePropagation();
+Promise.all(fs.map(function(f){
+if(f.type!=='image/jpeg'||f.size<=400000)return f;
+return createImageBitmap(f,{imageOrientation:'from-image'}).then(function(m){
+var k=Math.min(1,1600/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=Math.round(m.width*k);c.height=Math.round(m.height*k);
+c.getContext('2d').drawImage(m,0,0,c.width,c.height);
+return new Promise(function(r){c.toBlob(function(x){r(x&&x.size<f.size?new File([x],f.name,{type:'image/jpeg'}):f)},'image/jpeg',0.82)})
+}).catch(function(){return f})
+})).then(function(out){try{var t=new DataTransfer();out.forEach(function(f){t.items.add(f)});i.files=t.files}catch(x){}i.__ssDone=true;i.dispatchEvent(new Event('change',{bubbles:true}))});
+},true);
+</script>
 <style id="ss-fx">
 @property --ssa{syntax:'<angle>';inherits:false;initial-value:0deg}
 button[data-fx]{transition:scale .06s!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -2px 0 rgba(0,0,0,.08),0 4px 10px rgba(40,30,90,.16)!important}
